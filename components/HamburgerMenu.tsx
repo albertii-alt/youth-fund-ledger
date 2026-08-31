@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { IconMenu, IconLock, IconKey, IconClipboard, IconExpenses } from '@/components/Icons';
 
 interface Props {
   loggedIn: boolean;
@@ -49,7 +50,7 @@ export default function HamburgerMenu({ loggedIn, pinSet, onLoginSuccess, onLogo
       setShowPin(false);
       setOpen(false);
       onLoginSuccess();
-      onToast('Welcome back, Treasurer! 👋', 'success');
+      onToast('Welcome back, Treasurer!', 'success');
     } else {
       setError(data.error ?? 'Something went wrong');
     }
@@ -70,7 +71,7 @@ export default function HamburgerMenu({ loggedIn, pinSet, onLoginSuccess, onLogo
         aria-label="Menu"
         aria-expanded={open}
       >
-        ☰
+        <IconMenu size={18} />
       </button>
 
       {open && (
@@ -79,7 +80,7 @@ export default function HamburgerMenu({ loggedIn, pinSet, onLoginSuccess, onLogo
           <div className="hd-section">
             {loggedIn ? (
               <button className="hd-item hd-item--brass" onClick={handleLock}>
-                🔒 Lock / Logout
+                <IconLock size={14} /> Lock / Logout
               </button>
             ) : showPin ? (
               <form onSubmit={handlePinSubmit} className="hd-pin-form">
@@ -105,7 +106,7 @@ export default function HamburgerMenu({ loggedIn, pinSet, onLoginSuccess, onLogo
               </form>
             ) : (
               <button className="hd-item" onClick={() => setShowPin(true)}>
-                🔑 Treasurer Login
+                <IconKey size={14} /> Treasurer Login
               </button>
             )}
           </div>
@@ -115,10 +116,10 @@ export default function HamburgerMenu({ loggedIn, pinSet, onLoginSuccess, onLogo
           {/* Public section */}
           <div className="hd-section">
             <Link href="/activity-log" className="hd-item hd-item--link" onClick={() => setOpen(false)}>
-              📋 Activity Log
+              <IconClipboard size={14} /> Activity Log
             </Link>
             <Link href="/expenses" className="hd-item hd-item--link" onClick={() => setOpen(false)}>
-              💸 Expenses
+              <IconExpenses size={14} /> Expenses
             </Link>
           </div>
         </div>

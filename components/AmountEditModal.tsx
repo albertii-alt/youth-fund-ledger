@@ -6,12 +6,14 @@ interface Props {
   memberName: string;
   contributionDate: string;
   currentAmount: number | null;
-  onSave: (amount: number) => Promise<void>;
+  currentNote: string;
+  onSave: (amount: number, note: string) => Promise<void>;
   onClose: () => void;
 }
 
-export default function AmountEditModal({ memberName, contributionDate, currentAmount, onSave, onClose }: Props) {
+export default function AmountEditModal({ memberName, contributionDate, currentAmount, currentNote, onSave, onClose }: Props) {
   const [value, setValue] = useState(currentAmount !== null ? String(currentAmount) : '');
+  const [note, setNote] = useState(currentNote);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -21,7 +23,7 @@ export default function AmountEditModal({ memberName, contributionDate, currentA
     if (isNaN(parsed) || parsed < 0) { setError('Enter a valid amount (0 or more)'); return; }
     if (parsed > 100000) { setError('Amount seems too large'); return; }
     setLoading(true);
-    await onSave(parsed);
+    await onSave(parsed, note);
     setLoading(false);
   }
 
@@ -49,6 +51,19 @@ export default function AmountEditModal({ memberName, contributionDate, currentA
             />
           </div>
           {error && <p className="modal-error">{error}</p>}
+          <div className="form-field" style={{ marginTop: '0.75rem' }}>
+            <label htmlFor="contribution-note">Treasurer note (private)</label>
+            <textarea
+              id="contribution-note"
+              className="note-textarea"
+              placeholder="Optional — only visible to you"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={500}
+              rows={3}
+            />
+            <span className="note-char-count">{note.length}/500</span>
+          </div>
           <div className="modal-actions">
             <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
             <button type="submit" className="btn-primary" disabled={loading}>

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { IconSearch } from '@/components/Icons';
 
 interface Result { id: string; name: string }
 
@@ -29,15 +30,20 @@ export default function MemberSearch() {
 
   return (
     <div className="member-search" ref={ref}>
-      <input
-        type="search"
-        placeholder="🔍 Find my record…"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        className="member-search-input"
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-      />
+      <div className="member-search-wrap">
+        <span className="member-search-icon" aria-hidden="true">
+          <IconSearch size={15} />
+        </span>
+        <input
+          type="search"
+          placeholder="Find my record…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          className="member-search-input member-search-input--icon"
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+        />
+      </div>
       {showDropdown && (
         <ul className="member-search-results">
           {results.map((r) => (

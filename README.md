@@ -20,6 +20,48 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Environment Variables Setup
+
+Copy `.env.example` to `.env.local` and fill in the following values:
+
+### 1. `NEXT_PUBLIC_SUPABASE_URL`
+
+**Where to find it:** Go to Project Settings (the gear icon ⚙️ on the bottom left sidebar) ➔ Click **Data API** under the Integrations/Configuration section.
+
+**What to copy:** Copy the **Project URL** (it will look like `https://your-project-id.supabase.co`).
+
+---
+
+### 2. `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+
+**Where to find it:** Go to Project Settings ➔ Click **API Keys**. (Alternatively, it can be found right on your main project Home/Connect overview screen).
+
+**What to copy:** Look for the **Publishable / anon public** key.
+
+---
+
+### 3. `SUPABASE_SERVICE_ROLE_KEY`
+
+**Where to find it:** Go to Project Settings ➔ Click **API Keys**.
+
+**What to copy:** Look for the **Secret / service_role** key.
+
+> ⚠️ **Security Warning:** Never prefix this key with `NEXT_PUBLIC`. This is your admin bypass key and exposing it to the client-side browser will compromise your database.
+
+---
+
+### 4. `SESSION_SECRET`
+
+Run this command in your terminal to generate a secure random secret:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+Paste the output as the value for `SESSION_SECRET` in your `.env.local`.
+
+---
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

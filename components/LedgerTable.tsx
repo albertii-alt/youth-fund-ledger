@@ -1,6 +1,8 @@
 'use client';
 
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { IconEdit, IconUndo, IconUserMinus, IconCheck, IconHalfCircle, IconMinus } from '@/components/Icons';
 
 interface Member { id: string; name: string; joined_date: string; left_date: string | null }
 interface Contribution { member_id: string; contribution_date: string; amount: number }
@@ -11,18 +13,95 @@ interface Props {
   contributions: Contribution[];
   expectedWeeklyAmount: number;
   loggedIn?: boolean;
+  notes?: Record<string, string>; // keyed by `${member_id}_${contribution_date}`, treasurer-only
   onEditAmount?: (memberId: string, date: string, current: number | null) => void;
   onMarkAsLeft?: (member: Member) => void;
   onReactivate?: (member: Member) => void;
   onEditMember?: (member: Member) => void;
 }
 
+function MemberActionMenu({
+  member,
+  onEditMember,
+  onMarkAsLeft,
+  onReactivate,
+}: {
+  member: Member;
+  onEditMember?: (m: Member) => void;
+  onMarkAsLeft?: (m: Member) => void;
+  onReactivate?: (m: Member) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const hasLeft = member.left_date != null;
+
+  // Close on outside click
+  useEffect(() => {
+    if (!open) return;
+    function handleClick(e: MouseEvent) {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClick);
+    return () => document.removeEventListener('mousedown', handleClick);
+  }, [open]);
+
+  return (
+    <div className="member-action-wrap" ref={wrapRef}>
+      <button
+        className="member-action-trigger"
+        onClick={() => setOpen((v) => !v)}
+        aria-label="Member actions"
+        aria-expanded={open}
+      >
+        <svg width="4" height="18" viewBox="0 0 4 18" fill="currentColor" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <circle cx="2" cy="2"  r="2" />
+          <circle cx="2" cy="9"  r="2" />
+          <circle cx="2" cy="16" r="2" />
+        </svg>
+      </button>
+      {open && (
+        <div className="member-action-menu" role="menu">
+          <button
+            className="member-action-item"
+            role="menuitem"
+            onClick={() => { setOpen(false); onEditMember?.(member); }}
+          >
+            <IconEdit size={13} /> Edit member
+          </button>
+          {hasLeft ? (
+            <button
+              className="member-action-item"
+              role="menuitem"
+              onClick={() => { setOpen(false); onReactivate?.(member); }}
+            >
+              <IconUndo size={13} /> Reactivate
+            </button>
+          ) : (
+            <button
+              className="member-action-item member-action-item--danger"
+              role="menuitem"
+              onClick={() => { setOpen(false); onMarkAsLeft?.(member); }}
+            >
+              <IconUserMinus size={13} /> Mark as left
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function LedgerTable({
   members, sundays, contributions, expectedWeeklyAmount,
-  loggedIn, onEditAmount, onMarkAsLeft, onReactivate, onEditMember,
+  loggedIn, notes, onEditAmount, onMarkAsLeft, onReactivate, onEditMember,
 }: Props) {
   const getAmount = (memberId: string, date: string) =>
     contributions.find((c) => c.member_id === memberId && c.contribution_date === date)?.amount ?? null;
+
+  const getNote = (memberId: string, date: string) =>
+    notes?.[`${memberId}_${date}`] ?? '';
 
   const memberActual = (memberId: string) =>
     contributions
@@ -67,6 +146,7 @@ export default function LedgerTable({
                 </td>
                 {sundays.map((s) => {
                   const amount = getAmount(m.id, s);
+                  const hasNote = loggedIn && !!getNote(m.id, s);
                   const editable = s >= m.joined_date && (m.left_date == null || s <= m.left_date);
                   if (!editable) {
                     return (
@@ -78,12 +158,18 @@ export default function LedgerTable({
                   return (
                     <td key={s} className="col-sunday">
                       {loggedIn ? (
-                        <button
-                          className={amount !== null && amount > 0 ? 'stamp stamp-btn' : 'stamp-empty stamp-empty-btn'}
-                          onClick={() => onEditAmount?.(m.id, s, amount)}
-                        >
-                          {amount !== null && amount > 0 ? `₱${Number(amount).toFixed(0)}` : ''}
-                        </button>
+                        <div className="cell-inner">
+                          <div className="stamp-wrap">
+                            <button
+                              className={amount !== null && amount > 0 ? 'stamp stamp-btn' : 'stamp-empty stamp-empty-btn'}
+                              onClick={() => onEditAmount?.(m.id, s, amount)}
+                              title={hasNote ? getNote(m.id, s) : undefined}
+                            >
+                              {amount !== null && amount > 0 ? `₱${Number(amount).toFixed(0)}` : ''}
+                            </button>
+                            {hasNote && <span className="note-badge-dot" aria-label="has note" />}
+                          </div>
+                        </div>
                       ) : amount !== null && amount > 0 ? (
                         <span className="stamp">₱{Number(amount).toFixed(0)}</span>
                       ) : (
@@ -94,19 +180,20 @@ export default function LedgerTable({
                 })}
                 <td className="col-progress">
                   {completed
-                    ? <span className="status-completed">✓ Completed</span>
+                    ? <span className="status-completed"><IconCheck size={13} /> Completed</span>
                     : actual > 0
-                      ? <span className="status-partial">◑ ₱{actual.toFixed(0)} of ₱{expected.toFixed(0)}</span>
-                      : <span className="status-not-yet">— not yet</span>
+                      ? <span className="status-partial"><IconHalfCircle size={13} /> ₱{actual.toFixed(0)} of ₱{expected.toFixed(0)}</span>
+                      : <span className="status-not-yet"><IconMinus size={13} /> not yet</span>
                   }
                 </td>
                 {loggedIn && (
                   <td className="col-action">
-                    <button className="remove-btn" title="Edit member" onClick={() => onEditMember?.(m)}>✎</button>
-                    {hasLeft
-                      ? <button className="remove-btn" title="Reactivate member" onClick={() => onReactivate?.(m)}>↩</button>
-                      : <button className="remove-btn" title="Mark as left" onClick={() => onMarkAsLeft?.(m)}>✕</button>
-                    }
+                    <MemberActionMenu
+                      member={m}
+                      onEditMember={onEditMember}
+                      onMarkAsLeft={onMarkAsLeft}
+                      onReactivate={onReactivate}
+                    />
                   </td>
                 )}
               </tr>

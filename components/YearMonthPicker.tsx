@@ -7,6 +7,7 @@ interface Props {
   years: number[];
   onChange: (year: number, month: number) => void;
   onAllTime: () => void;
+  actions?: React.ReactNode; // optional slot — renders at the end of the picker row
 }
 
 const MONTH_FULL = [
@@ -16,7 +17,7 @@ const MONTH_FULL = [
 
 const ALL_TIME_VALUE = 'all';
 
-export default function YearMonthPicker({ year, month, allTime, years, onChange, onAllTime }: Props) {
+export default function YearMonthPicker({ year, month, allTime, years, onChange, onAllTime, actions }: Props) {
   const phtToday = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
   const currentYear = Number(phtToday.slice(0, 4));
   const currentMonth = Number(phtToday.slice(5, 7));
@@ -70,6 +71,8 @@ export default function YearMonthPicker({ year, month, allTime, years, onChange,
             );
           })}
         </select>
+
+        {actions && <div className="ymp-actions">{actions}</div>}
       </div>
 
       {!allTime && (

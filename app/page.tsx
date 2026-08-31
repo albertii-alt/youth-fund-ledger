@@ -13,6 +13,9 @@ import ViewerCount from '@/components/ViewerCount';
 import CollectionProgressBar from '@/components/CollectionProgressBar';
 import HamburgerMenu from '@/components/HamburgerMenu';
 import Toast from '@/components/Toast';
+import ExportReceipt from '@/components/ExportReceipt';
+import { useExport } from '@/lib/useExport';
+import { IconInfo, IconDownload, IconSpinner } from '@/components/Icons';
 import { sundaysInMonth, toDateString } from '@/lib/dates';
 
 interface Settings { church_name: string; expected_weekly_amount: number }
@@ -21,7 +24,8 @@ interface Contribution { member_id: string; contribution_date: string; amount: n
 interface AggRow { member_id: string; year: number; month: number; actual: number; expected: number }
 interface MonthData { settings: Settings; members: Member[]; sundays: string[]; contributions: Contribution[]; prevMonthCollected: number | null; membersContributed: number }
 interface AllData { settings: Settings; members: Member[]; months: string[]; rows: AggRow[]; prevMonthCollected: null; membersContributed: number }
-interface EditTarget { memberId: string; date: string; memberName: string; current: number | null }
+interface EditTarget { memberId: string; date: string; memberName: string; current: number | null; currentNote: string }
+interface NoteEntry { member_id: string; contribution_date: string; note: string }
 
 export default function Home() {
   const today = new Date();
@@ -39,9 +43,12 @@ export default function Home() {
   const [showMemberForm, setShowMemberForm] = useState(false);
   const [editMember, setEditMember] = useState<Member | null>(null);
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [showRecordNotice, setShowRecordNotice] = useState(false);
   const recordNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'neutral' } | null>(null);
+
+  const { receiptRef, exporting, expenses, generatedAt, triggerExport } = useExport();
 
   useEffect(() => {
     fetch('/api/auth/me').then((r) => r.json())
@@ -89,6 +96,21 @@ export default function Home() {
 
   useEffect(() => { if (allTime) { setMonthData(null); fetchAllTime(); } }, [allTime, fetchAllTime]);
   useEffect(() => { if (!allTime) fetchMonth(); }, [allTime, fetchMonth]);
+
+  // Fetch treasurer-only notes whenever logged in and the month view changes
+  useEffect(() => {
+    if (!loggedIn || allTime) { setNotes({}); return; }
+    fetch(`/api/contributions/notes?year=${year}&month=${month}`)
+      .then((r) => r.json())
+      .then((d: { notes?: NoteEntry[] }) => {
+        if (!d.notes) return;
+        const map: Record<string, string> = {};
+        for (const n of d.notes) {
+          map[`${n.member_id}_${n.contribution_date}`] = n.note;
+        }
+        setNotes(map);
+      });
+  }, [loggedIn, allTime, year, month]);
 
   const refresh = () => {
     if (allTime) {
@@ -190,15 +212,27 @@ export default function Home() {
   function openEditModal(memberId: string, date: string, current: number | null) {
     const member = monthData?.members.find((m) => m.id === memberId);
     if (!member) return;
-    setEditTarget({ memberId, date, memberName: member.name, current });
+    const currentNote = notes[`${memberId}_${date}`] ?? '';
+    setEditTarget({ memberId, date, memberName: member.name, current, currentNote });
   }
 
-  async function handleSaveAmount(amount: number) {
+  async function handleSaveAmount(amount: number, note: string) {
     if (!editTarget) return;
     await fetch('/api/contributions', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ member_id: editTarget.memberId, contribution_date: editTarget.date, amount }),
+      body: JSON.stringify({ member_id: editTarget.memberId, contribution_date: editTarget.date, amount, note }),
+    });
+    // Update local notes map so the indicator reflects immediately without a refetch
+    const key = `${editTarget.memberId}_${editTarget.date}`;
+    setNotes((prev) => {
+      const next = { ...prev };
+      if (note.trim()) {
+        next[key] = note.trim();
+      } else {
+        delete next[key];
+      }
+      return next;
     });
     setEditTarget(null);
     refresh();
@@ -216,7 +250,7 @@ export default function Home() {
               return !v;
             });
           }} title="About this ledger">
-          ℹ️
+          <IconInfo size={18} />
           {showRecordNotice && (
             <span className="record-notice-popover">Contribution records started June 2026</span>
           )}
@@ -262,6 +296,24 @@ export default function Home() {
         years={availableYears}
         onChange={(y, m) => { setYear(y); setMonth(m); setAllTime(false); }}
         onAllTime={() => setAllTime(true)}
+        actions={loggedIn ? (
+          <button
+            className="btn-export"
+            onClick={() => {
+              const label = allTime
+                ? 'all-time'
+                : `${year}-${String(month).padStart(2, '0')}`;
+              triggerExport(`fund-report-${label}`);
+            }}
+            disabled={exporting || loading}
+            aria-label="Export report as image"
+          >
+            {exporting
+              ? <><IconSpinner size={14} /> Exporting…</>
+              : <><IconDownload size={14} /> Export</>
+            }
+          </button>
+        ) : undefined}
       />
 
       {loading ? (
@@ -306,6 +358,7 @@ export default function Home() {
           contributions={monthData.contributions}
           expectedWeeklyAmount={expectedWeekly}
           loggedIn={loggedIn}
+          notes={notes}
           onEditAmount={openEditModal}
           onMarkAsLeft={handleMarkAsLeft}
           onReactivate={handleReactivate}
@@ -330,6 +383,7 @@ export default function Home() {
           memberName={editTarget.memberName}
           contributionDate={editTarget.date}
           currentAmount={editTarget.current}
+          currentNote={editTarget.currentNote}
           onSave={handleSaveAmount}
           onClose={() => setEditTarget(null)}
         />
@@ -338,6 +392,25 @@ export default function Home() {
       {toast && (
         <Toast message={toast.message} type={toast.type} onDone={() => setToast(null)} />
       )}
+
+      {/* Hidden receipt — captured by html2canvas on export, never visible in the UI */}
+      <ExportReceipt
+        ref={receiptRef}
+        churchName={settings?.church_name ?? 'Youth Ministry'}
+        allTime={allTime}
+        year={year}
+        month={month}
+        members={members}
+        sundays={monthData?.sundays ?? []}
+        contributions={monthData?.contributions ?? []}
+        expectedWeekly={expectedWeekly}
+        allTimeMonths={allData?.months ?? []}
+        allTimeRows={allData?.rows ?? []}
+        allTimeCollected={allTimeCollected}
+        allTimeTotalExpenses={allTimeTotalExpenses}
+        expenses={expenses}
+        generatedAt={generatedAt}
+      />
     </main>
   );
 }

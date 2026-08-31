@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { sundaysInMonth, toDateString } from '@/lib/dates';
 import CollectionProgressBar from '@/components/CollectionProgressBar';
+import { IconCheck, IconHalfCircle, IconMinus } from '@/components/Icons';
 
 const MONTH_LABELS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
@@ -111,10 +112,10 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
                   </td>
                   <td className="col-progress">
                     {completed
-                      ? <span className="status-completed">✓ Completed</span>
+                      ? <span className="status-completed"><IconCheck size={13} /> Completed</span>
                       : row.actual > 0
-                        ? <span className="status-partial">◑ ₱{row.actual.toFixed(2)} of ₱{row.expected.toFixed(2)}</span>
-                        : <span className="status-not-yet">— not yet</span>
+                        ? <span className="status-partial"><IconHalfCircle size={13} /> ₱{row.actual.toFixed(2)} of ₱{row.expected.toFixed(2)}</span>
+                        : <span className="status-not-yet"><IconMinus size={13} /> not yet</span>
                     }
                   </td>
                 </tr>

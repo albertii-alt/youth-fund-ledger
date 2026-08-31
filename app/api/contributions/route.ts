@@ -8,7 +8,7 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const { member_id, contribution_date, amount } = await req.json();
+  const { member_id, contribution_date, amount, note } = await req.json();
 
   if (!member_id || !contribution_date) {
     return NextResponse.json({ error: 'member_id and contribution_date are required' }, { status: 400 });
@@ -51,9 +51,15 @@ export async function PUT(req: NextRequest) {
 
   const previousAmount = existing ? Number(existing.amount) : 0;
 
+  // Validate note: must be a string if provided, max 500 chars
+  const noteValue: string | null =
+    note === undefined || note === null ? null
+    : typeof note === 'string' ? (note.trim().slice(0, 500) || null)
+    : null;
+
   const { data, error } = await supabaseAdmin
     .from('contributions')
-    .upsert({ member_id, contribution_date, amount: parsed, updated_at: new Date().toISOString() })
+    .upsert({ member_id, contribution_date, amount: parsed, note: noteValue, updated_at: new Date().toISOString() })
     .select()
     .single();
 

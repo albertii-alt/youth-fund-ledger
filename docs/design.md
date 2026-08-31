@@ -36,6 +36,7 @@ create table contributions (
   member_id uuid not null references members(id) on delete cascade,
   contribution_date date not null,   -- must be a Sunday; validate in API layer
   amount numeric(10,2) not null default 0,
+  note text,                         -- optional treasurer-only private note; never exposed to public API
   updated_at timestamptz not null default now(),
   primary key (member_id, contribution_date)
 );
@@ -60,6 +61,17 @@ is additive only, safe to run without touching any existing rows:
 alter table members add column left_date date;
 -- No backfill needed: existing members simply have left_date = null,
 -- meaning "still active," which is correct for all of them.
+```
+
+**v7 → v8 migration — treasurer-only contribution notes:**
+```sql
+alter table contributions add column note text;
+-- No backfill needed: existing rows will have note = null, which means no note.
+-- IMPORTANT: The anon (public) role must NOT have access to this column.
+-- After running the migration, restrict column-level access in Supabase:
+--   revoke select (note) on contributions from anon;
+-- This ensures the public /api/ledger response never leaks notes even if
+-- the SELECT * query is used — only the service role key can read notes.
 ```
 
 Notes:
@@ -173,7 +185,8 @@ old `!isFuture(contribution_date)`.
 | `/api/members/:id` | PATCH | session | Edit member (`joined_date`, `left_date`) — used for both "Mark as Left" (`{ left_date: <date> }`) and "Reactivate" (`{ left_date: null }`) |
 | `/api/members/:id` | GET | public | Single member's profile: name, joined_date, left_date, all-time total, month-by-month breakdown (powers `/members/{id}`) |
 | `/api/members/search?q=` | GET | public | Name search (partial match) for the "Find my record" box — returns `{ id, name }` matches only, nothing sensitive |
-| `/api/contributions` | PUT | session | Upsert `{ member_id, contribution_date, amount }` — server must also reject if `!is_sunday_editable_for_member()` (§7), not just check the date is a real Sunday |
+| `/api/contributions` | PUT | session | Upsert `{ member_id, contribution_date, amount, note? }` — server must also reject if `!is_sunday_editable_for_member()` (§7), not just check the date is a real Sunday |
+| `GET /api/contributions/notes?year=&month=` | GET | session | Returns `{ member_id, contribution_date, note }[]` for the given month — never included in the public ledger response |
 | `GET /api/activity-log?member_id=&limit=&offset=` | GET | public | Reverse-chronological log entries, optionally filtered by member. Joins `activity_log` with `members` for display name. |
 
 **Removed in v5**: `DELETE /api/members/:id` — hard delete is gone. Use
@@ -396,6 +409,14 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=
 SESSION_SECRET=
 ```
+## 17. Changelog (v7 → v8)
+- Added `note text` (nullable) column to `contributions` table — treasurer-only private note per contribution cell.
+- Column-level RLS: anon role has `note` revoked so the public `/api/ledger` response never exposes it.
+- Added `GET /api/contributions/notes?year=&month=` (session-gated) — returns notes for the current month view separately from the public ledger.
+- `PUT /api/contributions` now accepts an optional `note` field and includes it in the upsert.
+- `AmountEditModal` extended with a note textarea (visible only to the treasurer).
+- `LedgerTable` shows a small 📝 indicator on cells that have a note (treasurer view only).
+
 ## 16. Changelog (v6 → v7)
 - Added `activity_log` table (§2) — insert-only, traces every contribution
   amount change (previous/new amount, timestamp).

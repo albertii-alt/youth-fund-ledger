@@ -1,5 +1,7 @@
 'use client';
 
+import { IconCheck, IconHalfCircle, IconMinus } from '@/components/Icons';
+
 interface Member { id: string; name: string }
 interface AggRow { member_id: string; year: number; month: number; actual: number; expected: number }
 
@@ -43,17 +45,17 @@ export default function AllTimeTable({ members, months, rows }: Props) {
               {months.map((ym) => {
                 const row = getRow(m.id, ym);
                 if (!row || row.expected === 0) {
-                  return <td key={ym} className="col-sunday"><span className="stamp-na">—</span></td>;
+                  return <td key={ym} className="col-sunday"><span className="stamp-na"><IconMinus size={12} /></span></td>;
                 }
                 const completed = row.actual >= row.expected;
                 const partial = !completed && row.actual > 0;
                 return (
                   <td key={ym} className="col-sunday">
                     {completed
-                      ? <span className="status-completed">✓</span>
+                      ? <span className="status-completed"><IconCheck size={13} /></span>
                       : partial
-                        ? <span className="status-partial">◑</span>
-                        : <span className="status-not-yet">—</span>
+                        ? <span className="status-partial"><IconHalfCircle size={13} /></span>
+                        : <span className="status-not-yet"><IconMinus size={13} /></span>
                     }
                   </td>
                 );
