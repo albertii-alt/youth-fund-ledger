@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { requireSession } from '@/lib/requireSession';
-import { isSunday, isInUnstartedMonth } from '@/lib/dates';
+import { isSunday } from '@/lib/dates';
 
 export async function PUT(req: NextRequest) {
   if (!await requireSession(req)) {
@@ -15,9 +15,6 @@ export async function PUT(req: NextRequest) {
   }
   if (!isSunday(contribution_date)) {
     return NextResponse.json({ error: 'contribution_date must be a Sunday' }, { status: 400 });
-  }
-  if (isInUnstartedMonth(contribution_date)) {
-    return NextResponse.json({ error: 'contribution_date cannot be in a month that has not started yet' }, { status: 400 });
   }
 
   // Enforce is_sunday_editable_for_member server-side — don't rely on UI alone

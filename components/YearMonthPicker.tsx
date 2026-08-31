@@ -5,9 +5,10 @@ interface Props {
   month: number; // 1-12
   allTime: boolean;
   years: number[];
+  loggedIn?: boolean; // treasurer can navigate to future months
   onChange: (year: number, month: number) => void;
   onAllTime: () => void;
-  actions?: React.ReactNode; // optional slot — renders at the end of the picker row
+  actions?: React.ReactNode;
 }
 
 const MONTH_FULL = [
@@ -17,7 +18,7 @@ const MONTH_FULL = [
 
 const ALL_TIME_VALUE = 'all';
 
-export default function YearMonthPicker({ year, month, allTime, years, onChange, onAllTime, actions }: Props) {
+export default function YearMonthPicker({ year, month, allTime, years, loggedIn, onChange, onAllTime, actions }: Props) {
   const phtToday = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
   const currentYear = Number(phtToday.slice(0, 4));
   const currentMonth = Number(phtToday.slice(5, 7));
@@ -25,7 +26,8 @@ export default function YearMonthPicker({ year, month, allTime, years, onChange,
   function handleYearChange(e: React.ChangeEvent<HTMLSelectElement>) {
     if (e.target.value === ALL_TIME_VALUE) { onAllTime(); return; }
     const y = Number(e.target.value);
-    const safeMonth = y === currentYear && month > currentMonth ? currentMonth : month;
+    // Non-treasurers: clamp month to current if selecting current year and month is in the future
+    const safeMonth = !loggedIn && y === currentYear && month > currentMonth ? currentMonth : month;
     onChange(y, safeMonth);
   }
 
@@ -37,7 +39,14 @@ export default function YearMonthPicker({ year, month, allTime, years, onChange,
   const prevYear  = month === 1 ? year - 1 : year;
   const nextMonth = month === 12 ? 1 : month + 1;
   const nextYear  = month === 12 ? year + 1 : year;
-  const isNextDisabled = nextYear > currentYear || (nextYear === currentYear && nextMonth > currentMonth);
+  // Treasurer can go forward freely; public viewers are capped at current month
+  const isNextDisabled = !loggedIn &&
+    (nextYear > currentYear || (nextYear === currentYear && nextMonth > currentMonth));
+
+  // Year dropdown: treasurer can select next year too
+  const yearOptions = loggedIn
+    ? Array.from(new Set([...years, currentYear, currentYear + 1])).sort()
+    : years;
 
   return (
     <div className="ymp-wrap">
@@ -49,7 +58,7 @@ export default function YearMonthPicker({ year, month, allTime, years, onChange,
           aria-label="Select year"
         >
           <option value={ALL_TIME_VALUE}>All time</option>
-          {years.map((y) => (
+          {yearOptions.map((y) => (
             <option key={y} value={y}>{y}</option>
           ))}
         </select>
@@ -65,7 +74,7 @@ export default function YearMonthPicker({ year, month, allTime, years, onChange,
             const m = i + 1;
             const isFuture = year > currentYear || (year === currentYear && m > currentMonth);
             return (
-              <option key={m} value={m} disabled={isFuture}>
+              <option key={m} value={m} disabled={!loggedIn && isFuture}>
                 {label}
               </option>
             );

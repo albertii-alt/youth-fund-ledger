@@ -294,6 +294,7 @@ export default function Home() {
         month={month}
         allTime={allTime}
         years={availableYears}
+        loggedIn={loggedIn}
         onChange={(y, m) => { setYear(y); setMonth(m); setAllTime(false); }}
         onAllTime={() => setAllTime(true)}
         actions={loggedIn ? (
@@ -343,7 +344,7 @@ export default function Home() {
             </tbody>
           </table>
         </div>
-      ) : isFutureMonth ? (
+      ) : isFutureMonth && !loggedIn ? (
         <p className="empty-state">This month hasn&apos;t happened yet.</p>
       ) : allTime && allData ? (
         <AllTimeTable

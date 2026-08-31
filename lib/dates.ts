@@ -7,18 +7,11 @@ function todayInPHT(): Date {
 }
 
 export function sundaysInMonth(year: number, month: number): Date[] {
-  const today = todayInPHT();
-  // Return nothing for a month that hasn't started yet in PHT.
-  // The picker already prevents selecting such months, but guard here too.
-  if (year > today.getFullYear() ||
-      (year === today.getFullYear() && month - 1 > today.getMonth())) {
-    return [];
-  }
   const result: Date[] = [];
   const d = new Date(year, month - 1, 1);
   d.setDate(d.getDate() + ((7 - d.getDay()) % 7));
   while (d.getMonth() === month - 1) {
-    result.push(new Date(d)); // include every Sunday — no day-level filter
+    result.push(new Date(d));
     d.setDate(d.getDate() + 7);
   }
   return result;
