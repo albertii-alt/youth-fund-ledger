@@ -19,11 +19,11 @@ import { sundaysInMonth, toDateString } from '@/lib/dates';
 
 interface Settings { church_name: string; expected_weekly_amount: number }
 interface Member { id: string; name: string; joined_date: string; left_date: string | null }
-interface Contribution { member_id: string; contribution_date: string; amount: number; allocated_from_date?: string | null; source_amount?: number | null }
+interface Contribution { member_id: string; contribution_date: string; amount: number; allocated_from_date?: string | null }
 interface AggRow { member_id: string; year: number; month: number; actual: number; expected: number }
 interface MonthData { settings: Settings; members: Member[]; sundays: string[]; contributions: Contribution[]; prevMonthCollected: number | null; membersContributed: number }
 interface AllData { settings: Settings; members: Member[]; months: string[]; rows: AggRow[]; prevMonthCollected: null; membersContributed: number }
-interface EditTarget { memberId: string; date: string; memberName: string; current: number | null; currentNote: string; sourceAmount?: number | null }
+interface EditTarget { memberId: string; date: string; memberName: string; current: number | null; currentNote: string }
 interface NoteEntry { member_id: string; contribution_date: string; note: string }
 
 export default function Home() {
@@ -221,11 +221,7 @@ export default function Home() {
     const member = monthData?.members.find((m) => m.id === memberId);
     if (!member) return;
     const currentNote = notes[`${memberId}_${date}`] ?? '';
-    const contrib = monthData?.contributions.find(
-      (c) => c.member_id === memberId && c.contribution_date === date
-    );
-    const sourceAmount = contrib?.source_amount ?? null;
-    setEditTarget({ memberId, date, memberName: member.name, current, currentNote, sourceAmount });
+    setEditTarget({ memberId, date, memberName: member.name, current, currentNote });
   }
 
   async function handleSaveAmount(amount: number, note: string) {
@@ -257,8 +253,6 @@ export default function Home() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         member_id: allocationTarget.memberId,
-        source_date: allocationTarget.sourceDate,
-        source_original_amount: allocationTarget.sourceAmount,
         allocations: allocations.map((a) => ({
           contribution_date: a.date,
           amount: a.amount,
@@ -421,7 +415,20 @@ export default function Home() {
           currentAmount={editTarget.current}
           currentNote={editTarget.currentNote}
           expectedWeekly={expectedWeekly}
-          sourceAmount={editTarget.sourceAmount}
+          monthExpected={(() => {
+            const member = monthData?.members.find((m) => m.id === editTarget.memberId);
+            if (!member) return expectedWeekly;
+            return currentSundays.filter(
+              (s) => s >= member.joined_date && (member.left_date == null || s <= member.left_date)
+            ).length * expectedWeekly;
+          })()}
+          monthActual={(() => {
+            const oldCellAmount = editTarget.current ?? 0;
+            const total = (monthData?.contributions ?? [])
+              .filter((c) => c.member_id === editTarget.memberId && currentSundays.includes(c.contribution_date))
+              .reduce((sum, c) => sum + Number(c.amount), 0);
+            return total - oldCellAmount;
+          })()}
           onSave={handleSaveAmount}
           onClose={() => setEditTarget(null)}
           onExcess={(savedAmount, excess) => {

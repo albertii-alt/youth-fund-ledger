@@ -8,7 +8,8 @@ interface Props {
   currentAmount: number | null;
   currentNote: string;
   expectedWeekly: number;
-  sourceAmount?: number | null; // original amount paid on this date, if excess was distributed
+  monthExpected: number;
+  monthActual: number;
   onSave: (amount: number, note: string) => Promise<void>;
   onClose: () => void;
   onExcess?: (savedAmount: number, excess: number) => void;
@@ -20,7 +21,8 @@ export default function AmountEditModal({
   currentAmount,
   currentNote,
   expectedWeekly,
-  sourceAmount,
+  monthExpected,
+  monthActual,
   onSave,
   onClose,
   onExcess,
@@ -39,10 +41,10 @@ export default function AmountEditModal({
     await onSave(parsed, note);
     setLoading(false);
 
-    // After saving, check if this single payment exceeds one week's expected amount.
-    // The excess to allocate is how much above expectedWeekly was paid on this Sunday —
-    // not the monthly excess, which under-counts by missing the other Sundays in the month.
-    const excess = parsed - expectedWeekly;
+    // Excess = how much the whole month total exceeds the monthly expected.
+    // monthActual excludes this cell's old value, so new month total = monthActual + parsed.
+    const newMonthTotal = monthActual + parsed;
+    const excess = newMonthTotal - monthExpected;
     if (excess > 0 && onExcess) {
       onExcess(parsed, excess);
     }
@@ -53,21 +55,14 @@ export default function AmountEditModal({
   });
 
   const parsedValue = parseFloat(value);
-  const previewExcess = !isNaN(parsedValue) ? parsedValue - expectedWeekly : 0;
+  const previewMonthTotal = !isNaN(parsedValue) ? monthActual + parsedValue : monthActual;
+  const previewExcess = previewMonthTotal - monthExpected;
 
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h2>Record Contribution</h2>
         <p className="modal-subtitle">{memberName} — {date}</p>
-
-        {sourceAmount != null && (
-          <div className="source-amount-banner">
-            <strong>₱{sourceAmount.toFixed(0)}</strong> was paid on this date.
-            ₱{(sourceAmount - expectedWeekly).toFixed(0)} was distributed to other Sundays,
-            so this cell shows ₱{expectedWeekly.toFixed(0)}.
-          </div>
-        )}
 
         <form onSubmit={handleSubmit}>
           <div className="amount-input-wrap">
@@ -86,7 +81,8 @@ export default function AmountEditModal({
 
           {previewExcess > 0 && (
             <p style={{ fontSize: '0.78rem', color: '#7a4f00', marginTop: '0.4rem' }}>
-              ₱{previewExcess.toFixed(0)} above the weekly expected (₱{expectedWeekly}). You can allocate the excess to other Sundays after saving.
+              Month total will be ₱{previewMonthTotal.toFixed(0)} — ₱{previewExcess.toFixed(0)} above
+              the monthly expected (₱{monthExpected.toFixed(0)}). You can allocate the excess after saving.
             </p>
           )}
 

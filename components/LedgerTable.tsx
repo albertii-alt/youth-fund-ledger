@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { IconEdit, IconUndo, IconUserMinus, IconCheck, IconHalfCircle, IconMinus } from '@/components/Icons';
 
 interface Member { id: string; name: string; joined_date: string; left_date: string | null }
-interface Contribution { member_id: string; contribution_date: string; amount: number; allocated_from_date?: string | null; source_amount?: number | null }
+interface Contribution { member_id: string; contribution_date: string; amount: number; allocated_from_date?: string | null }
 
 interface Props {
   members: Member[];
@@ -130,12 +130,12 @@ export default function LedgerTable({
       (s) => s >= member.joined_date && (member.left_date == null || s <= member.left_date)
     ).length * expectedWeeklyAmount;
 
-  // A member's month is satisfied when their total for this month >= their expected.
-  // All cells in that month lock — no editing allowed once the obligation is met.
+  // Lock the month only when the member's total equals the monthly expected exactly.
+  // If total > expected, there is unhandled excess — keep unlocked.
   const isMonthSatisfied = (member: Member) => {
     const expected = memberExpected(member);
     if (expected === 0) return false;
-    return memberActual(member.id) >= expected;
+    return memberActual(member.id) === expected;
   };
 
   if (members.length === 0) return <p className="empty-state">No members yet.</p>;
@@ -174,9 +174,6 @@ export default function LedgerTable({
                   const amount = getAmount(m.id, s);
                   const hasNote = loggedIn && !!getNote(m.id, s);
                   const allocatedFrom = getAllocatedFrom(m.id, s);
-                  const sourceAmount = contributions.find(
-                    (c) => c.member_id === m.id && c.contribution_date === s
-                  )?.source_amount ?? null;
                   const allocatedFromDisplay = allocatedFrom
                     ? new Date(allocatedFrom + 'T00:00:00').toLocaleDateString('default', { month: 'short', day: 'numeric' })
                     : null;
@@ -189,11 +186,8 @@ export default function LedgerTable({
                     );
                   }
 
-                  // Source rows (where the original large payment was made) stay clickable
-                  // so the treasurer can view the info banner. All other cells in a
-                  // satisfied month are locked — rendered as read-only stamps.
-                  const isSourceRow = sourceAmount != null;
-                  const cellLocked = loggedIn && monthSatisfied && !isSourceRow;
+                  // Cells in a satisfied month are locked — rendered as read-only.
+                  const cellLocked = loggedIn && monthSatisfied;
 
                   return (
                     <td key={s} className="col-sunday">

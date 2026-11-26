@@ -9,15 +9,11 @@ export async function POST(req: NextRequest) {
   }
 
   // Batch allocate excess from a source contribution to other dates.
-  // source_date: the Sunday where the large payment was made.
-  // source_original_amount: the full amount the member actually paid that day.
-  // After saving, the source row is rewritten to amount = expectedWeekly,
-  // with the original stored in source_amount for treasurer reference.
-  const { member_id, allocations, source_date, source_original_amount } = await req.json() as {
+  // The source row is NEVER modified — it keeps its original amount.
+  // Allocation only writes new rows on target Sundays.
+  const { member_id, allocations } = await req.json() as {
     member_id: string;
     allocations: Array<{ contribution_date: string; amount: number; allocated_from_date: string }>;
-    source_date?: string;
-    source_original_amount?: number;
   };
 
   if (!member_id || !Array.isArray(allocations) || allocations.length === 0) {
@@ -33,16 +29,6 @@ export async function POST(req: NextRequest) {
   if (memberError || !member) {
     return NextResponse.json({ error: 'Member not found' }, { status: 404 });
   }
-
-  // Fetch expected_weekly_amount from settings (needed to rewrite the source row)
-  const { data: settings, error: settingsError } = await supabaseAdmin
-    .from('settings')
-    .select('expected_weekly_amount')
-    .single();
-  if (settingsError || !settings) {
-    return NextResponse.json({ error: 'Could not load settings' }, { status: 500 });
-  }
-  const expectedWeekly = Number(settings.expected_weekly_amount);
 
   // Validate and coerce each allocation row
   const rows: Array<{ member_id: string; contribution_date: string; amount: number; allocated_from_date: string; updated_at: string }> = [];
@@ -72,13 +58,15 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  // For activity log: read existing amounts for allocated rows first
+  // For activity log: read existing amounts for allocated rows AND source row
   const allocDates = rows.map((r) => r.contribution_date);
+  const sourceDate = rows[0].allocated_from_date; // all rows share the same source date
+
   const { data: existing } = await supabaseAdmin
     .from('contributions')
     .select('contribution_date, amount')
     .eq('member_id', member_id)
-    .in('contribution_date', allocDates);
+    .in('contribution_date', [...allocDates, sourceDate]);
 
   const existingMap: Record<string, number> = {};
   for (const e of existing ?? []) {
@@ -92,45 +80,34 @@ export async function POST(req: NextRequest) {
 
   if (upsertError) return NextResponse.json({ error: upsertError.message }, { status: 500 });
 
-  // Rewrite source row: amount = expectedWeekly, source_amount = original paid amount
-  if (source_date && source_original_amount !== undefined) {
-    if (!isSunday(source_date)) {
-      return NextResponse.json({ error: `source_date ${source_date} is not a Sunday` }, { status: 400 });
-    }
-    const parsedOriginal = parseFloat(String(source_original_amount));
-    if (isNaN(parsedOriginal) || parsedOriginal <= 0) {
-      return NextResponse.json({ error: 'Invalid source_original_amount' }, { status: 400 });
-    }
-    const { error: sourceError } = await supabaseAdmin
-      .from('contributions')
-      .upsert({
-        member_id,
-        contribution_date: source_date,
-        amount: expectedWeekly,
-        source_amount: parsedOriginal,
-        updated_at: new Date().toISOString(),
-      });
-    if (sourceError) return NextResponse.json({ error: sourceError.message }, { status: 500 });
+  // Decrement the source row by the total amount allocated out of it.
+  // This keeps the all-time total correct and makes the source month lock
+  // once the excess has been fully distributed.
+  const totalAllocated = rows.reduce((sum, r) => sum + r.amount, 0);
+  const sourceCurrentAmount = existingMap[sourceDate] ?? 0;
+  const sourceNewAmount = Math.max(0, sourceCurrentAmount - totalAllocated);
 
-    // Log the source row rewrite
-    const { data: existingSource } = await supabaseAdmin
-      .from('contributions')
-      .select('amount')
-      .eq('member_id', member_id)
-      .eq('contribution_date', source_date)
-      .maybeSingle();
-    const prevSourceAmount = existingSource ? Number(existingSource.amount) : parsedOriginal;
-    if (prevSourceAmount !== expectedWeekly) {
-      await supabaseAdmin.from('activity_log').insert({
-        member_id,
-        contribution_date: source_date,
-        previous_amount: prevSourceAmount,
-        new_amount: expectedWeekly,
-      });
-    }
+  const { error: sourceError } = await supabaseAdmin
+    .from('contributions')
+    .upsert({
+      member_id,
+      contribution_date: sourceDate,
+      amount: sourceNewAmount,
+      updated_at: new Date().toISOString(),
+    });
+  if (sourceError) return NextResponse.json({ error: sourceError.message }, { status: 500 });
+
+  // Log source row change
+  if (sourceNewAmount !== sourceCurrentAmount) {
+    await supabaseAdmin.from('activity_log').insert({
+      member_id,
+      contribution_date: sourceDate,
+      previous_amount: sourceCurrentAmount,
+      new_amount: sourceNewAmount,
+    });
   }
 
-  // Log each allocated row that changed an amount
+  // Log each allocation that changed an amount
   const logRows = rows
     .filter((r) => (existingMap[r.contribution_date] ?? 0) !== r.amount)
     .map((r) => ({
@@ -293,26 +270,42 @@ export async function DELETE(req: NextRequest) {
   const { error: logError } = await supabaseAdmin.from('activity_log').insert(logRows);
   if (logError) return NextResponse.json({ error: 'Failed to write activity log' }, { status: 500 });
 
-  // Restore each source row: set amount back to source_amount, clear source_amount
+  // Restore source rows: add the cleared amounts back to each source date.
+  // The source date's amount was decremented when allocation was saved — reversing
+  // that keeps the all-time total correct.
   if (sourceDates.length > 0) {
-    const { data: sourceRows } = await supabaseAdmin
-      .from('contributions')
-      .select('contribution_date, source_amount')
-      .eq('member_id', member_id)
-      .in('contribution_date', sourceDates);
+    // For each source date, sum up all the allocated amounts being cleared that
+    // point back to it, then add that sum back to the source row.
+    for (const sd of sourceDates) {
+      const restoredAmount = (allocatedRows ?? [])
+        .filter((r) => r.allocated_from_date === sd && datesToClear.includes(r.contribution_date))
+        .reduce((sum, r) => sum + (existingMap[r.contribution_date] ?? 0), 0);
 
-    const sourceRestores = (sourceRows ?? [])
-      .filter((r) => r.source_amount != null)
-      .map((r) => ({
+      if (restoredAmount === 0) continue;
+
+      const { data: sourceRow } = await supabaseAdmin
+        .from('contributions')
+        .select('amount')
+        .eq('member_id', member_id)
+        .eq('contribution_date', sd)
+        .maybeSingle();
+
+      const currentSourceAmount = sourceRow ? Number(sourceRow.amount) : 0;
+      const newSourceAmount = currentSourceAmount + restoredAmount;
+
+      await supabaseAdmin.from('contributions').upsert({
         member_id,
-        contribution_date: r.contribution_date,
-        amount: Number(r.source_amount),
-        source_amount: null,
+        contribution_date: sd,
+        amount: newSourceAmount,
         updated_at: new Date().toISOString(),
-      }));
+      });
 
-    if (sourceRestores.length > 0) {
-      await supabaseAdmin.from('contributions').upsert(sourceRestores);
+      await supabaseAdmin.from('activity_log').insert({
+        member_id,
+        contribution_date: sd,
+        previous_amount: currentSourceAmount,
+        new_amount: newSourceAmount,
+      });
     }
   }
 
