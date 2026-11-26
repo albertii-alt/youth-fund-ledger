@@ -130,6 +130,14 @@ export default function LedgerTable({
       (s) => s >= member.joined_date && (member.left_date == null || s <= member.left_date)
     ).length * expectedWeeklyAmount;
 
+  // A member's month is satisfied when their total for this month >= their expected.
+  // All cells in that month lock — no editing allowed once the obligation is met.
+  const isMonthSatisfied = (member: Member) => {
+    const expected = memberExpected(member);
+    if (expected === 0) return false;
+    return memberActual(member.id) >= expected;
+  };
+
   if (members.length === 0) return <p className="empty-state">No members yet.</p>;
   if (sundays.length === 0) return <p className="empty-state">No Sundays recorded for this period.</p>;
 
@@ -155,6 +163,7 @@ export default function LedgerTable({
             const expected = memberExpected(m);
             const completed = actual >= expected && expected > 0;
             const hasLeft = m.left_date != null;
+            const monthSatisfied = isMonthSatisfied(m);
             return (
               <tr key={m.id}>
                 <td className="col-name">
@@ -165,6 +174,9 @@ export default function LedgerTable({
                   const amount = getAmount(m.id, s);
                   const hasNote = loggedIn && !!getNote(m.id, s);
                   const allocatedFrom = getAllocatedFrom(m.id, s);
+                  const sourceAmount = contributions.find(
+                    (c) => c.member_id === m.id && c.contribution_date === s
+                  )?.source_amount ?? null;
                   const allocatedFromDisplay = allocatedFrom
                     ? new Date(allocatedFrom + 'T00:00:00').toLocaleDateString('default', { month: 'short', day: 'numeric' })
                     : null;
@@ -176,22 +188,39 @@ export default function LedgerTable({
                       </td>
                     );
                   }
+
+                  // Source rows (where the original large payment was made) stay clickable
+                  // so the treasurer can view the info banner. All other cells in a
+                  // satisfied month are locked — rendered as read-only stamps.
+                  const isSourceRow = sourceAmount != null;
+                  const cellLocked = loggedIn && monthSatisfied && !isSourceRow;
+
                   return (
                     <td key={s} className="col-sunday">
                       {loggedIn ? (
                         <div className="cell-inner">
                           <div className="stamp-wrap">
-                            <button
-                              className={amount !== null && amount > 0 ? 'stamp stamp-btn' : 'stamp-empty stamp-empty-btn'}
-                              onClick={() => onEditAmount?.(m.id, s, amount)}
-                              title={
-                                allocatedFromDisplay
-                                  ? `Allocated from ${allocatedFromDisplay}${hasNote ? ' · ' + getNote(m.id, s) : ''}`
-                                  : hasNote ? getNote(m.id, s) : undefined
-                              }
-                            >
-                              {amount !== null && amount > 0 ? `₱${Number(amount).toFixed(0)}` : ''}
-                            </button>
+                            {cellLocked ? (
+                              // Read-only: month is satisfied and this isn't the source row
+                              <span
+                                className={amount !== null && amount > 0 ? 'stamp stamp-locked' : 'stamp-empty stamp-locked-empty'}
+                                title="This member's contribution for this month is already complete"
+                              >
+                                {amount !== null && amount > 0 ? `₱${Number(amount).toFixed(0)}` : ''}
+                              </span>
+                            ) : (
+                              <button
+                                className={amount !== null && amount > 0 ? 'stamp stamp-btn' : 'stamp-empty stamp-empty-btn'}
+                                onClick={() => onEditAmount?.(m.id, s, amount)}
+                                title={
+                                  allocatedFromDisplay
+                                    ? `Allocated from ${allocatedFromDisplay}${hasNote ? ' · ' + getNote(m.id, s) : ''}`
+                                    : hasNote ? getNote(m.id, s) : undefined
+                                }
+                              >
+                                {amount !== null && amount > 0 ? `₱${Number(amount).toFixed(0)}` : ''}
+                              </button>
+                            )}
                             {allocatedFrom && amount !== null && amount > 0 && (
                               <span className="alloc-badge" aria-label={`Allocated from ${allocatedFromDisplay}`} title={`Allocated from ${allocatedFromDisplay}`}>↗</span>
                             )}

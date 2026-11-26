@@ -463,7 +463,27 @@ input[type="password"].pin-input { letter-spacing: 0.2em; }
   border: 2px solid #f5f0e8;
 }
 
-/* Source-amount info banner in AmountEditModal */
+/* Locked stamp — month satisfied, read-only */
+.stamp-locked {
+  display: inline-block;
+  background: #c8bfae;
+  color: #f5f0e8;
+  border-radius: 999px;
+  padding: 0.15rem 0.5rem;
+  font-size: 0.78rem;
+  font-weight: bold;
+  cursor: default;
+  opacity: 0.75;
+}
+.stamp-locked-empty {
+  display: inline-block;
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 2px solid #c8bfae;
+  border-radius: 50%;
+  opacity: 0.5;
+  cursor: default;
+}
 .source-amount-banner {
   background: #fff8e6;
   border: 1px solid #f0c040;

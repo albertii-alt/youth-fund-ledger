@@ -69,7 +69,6 @@ export async function GET(req: NextRequest) {
 
   // If member has a left_date, don't scan past that month
   const memberCeiling = member.left_date ? member.left_date.slice(0, 7) : futureCap;
-  // Use whichever is earlier: member ceiling or future cap
   const endYm = memberCeiling < futureCap ? memberCeiling : futureCap;
 
   interface SundayEntry { date: string; current: number; room: number }
@@ -91,6 +90,22 @@ export async function GET(req: NextRequest) {
 
     if (activeSundays.length > 0) {
       const ym = `${sy}-${String(sm).padStart(2, '0')}`;
+
+      // Compute this month's total (excluding the source date itself)
+      // and expected (all active Sundays in this month including source date).
+      const allMonthSundays = sundays.filter(
+        (s) => s >= member.joined_date && (member.left_date == null || s <= member.left_date)
+      );
+      const monthExpected = allMonthSundays.length * expectedWeekly;
+      const monthTotal = allMonthSundays.reduce((sum, s) => sum + (amountMap[s] ?? 0), 0);
+
+      // Skip months that are already satisfied — no room to allocate into.
+      if (monthExpected > 0 && monthTotal >= monthExpected) {
+        sm++;
+        if (sm > 12) { sm = 1; sy++; }
+        continue;
+      }
+
       const label = new Date(sy, sm - 1, 1).toLocaleDateString('default', {
         month: 'long', year: 'numeric',
       });
@@ -101,15 +116,16 @@ export async function GET(req: NextRequest) {
         return { date: s, current, room };
       });
 
-      groups.push({ ym, label, sundays: sundayEntries });
+      // Only add the month if it has at least one Sunday with room
+      const monthRoom = sundayEntries.reduce((sum, s) => sum + s.room, 0);
+      if (monthRoom > 0) {
+        groups.push({ ym, label, sundays: sundayEntries });
+        accumulatedRoom += monthRoom;
 
-      // Accumulate room from this month
-      accumulatedRoom += sundayEntries.reduce((sum, s) => sum + s.room, 0);
-
-      // Stop scanning forward once we have enough room to absorb the full excess
-      // (but always finish the current month fully before stopping)
-      if (excess > 0 && accumulatedRoom >= excess) {
-        break;
+        // Stop once we have enough room to absorb the full excess
+        if (excess > 0 && accumulatedRoom >= excess) {
+          break;
+        }
       }
     }
 
