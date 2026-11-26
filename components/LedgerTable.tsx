@@ -189,13 +189,18 @@ export default function LedgerTable({
                   // Cells in a satisfied month are locked — rendered as read-only.
                   const cellLocked = loggedIn && monthSatisfied;
 
+                  // Highlight cells where the month total exceeds expected and this
+                  // cell's amount is the source of the excess — needs allocation.
+                  const hasExcess = loggedIn && !monthSatisfied && !cellLocked
+                    && amount !== null && Number(amount) > 0
+                    && actual > expected;
+
                   return (
                     <td key={s} className="col-sunday">
                       {loggedIn ? (
                         <div className="cell-inner">
                           <div className="stamp-wrap">
                             {cellLocked ? (
-                              // Read-only: month is satisfied and this isn't the source row
                               <span
                                 className={amount !== null && amount > 0 ? 'stamp stamp-locked' : 'stamp-empty stamp-locked-empty'}
                                 title="This member's contribution for this month is already complete"
@@ -204,10 +209,16 @@ export default function LedgerTable({
                               </span>
                             ) : (
                               <button
-                                className={amount !== null && amount > 0 ? 'stamp stamp-btn' : 'stamp-empty stamp-empty-btn'}
+                                className={
+                                  amount !== null && amount > 0
+                                    ? `stamp stamp-btn${hasExcess ? ' stamp-excess' : ''}`
+                                    : 'stamp-empty stamp-empty-btn'
+                                }
                                 onClick={() => onEditAmount?.(m.id, s, amount)}
                                 title={
-                                  allocatedFromDisplay
+                                  hasExcess
+                                    ? `Excess — month total ₱${actual} exceeds expected ₱${expected}. Click to allocate.`
+                                    : allocatedFromDisplay
                                     ? `Allocated from ${allocatedFromDisplay}${hasNote ? ' · ' + getNote(m.id, s) : ''}`
                                     : hasNote ? getNote(m.id, s) : undefined
                                 }
