@@ -1,0 +1,121 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { requireSession } from '@/lib/requireSession';
+import { sundaysInMonth, toDateString } from '@/lib/dates';
+
+export const dynamic = 'force-dynamic';
+
+// GET /api/contributions/allocatable?member_id=<uuid>&source_date=<YYYY-MM-DD>&excess=<number>
+//
+// Returns every Sunday the member is active on, grouped by month, with:
+//   - current: amount already recorded (0 if none)
+//   - room: how much more can be allocated (expectedWeekly - current), 0 if full
+//
+// Scan range:
+//   - Starts at the member's joined_date month
+//   - Extends forward month by month until accumulated room >= excess amount,
+//     capped at 24 months beyond today (so it never runs forever)
+//   - The source_date Sunday is excluded entirely
+
+export async function GET(req: NextRequest) {
+  if (!await requireSession(req)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const { searchParams } = req.nextUrl;
+  const memberId = searchParams.get('member_id');
+  const sourceDate = searchParams.get('source_date');
+  const excessParam = searchParams.get('excess');
+
+  if (!memberId || !sourceDate) {
+    return NextResponse.json({ error: 'member_id and source_date are required' }, { status: 400 });
+  }
+
+  const excess = excessParam ? parseFloat(excessParam) : 0;
+
+  const [memberRes, settingsRes, contributionsRes] = await Promise.all([
+    supabaseAdmin.from('members').select('joined_date, left_date').eq('id', memberId).single(),
+    supabaseAdmin.from('settings').select('expected_weekly_amount').single(),
+    supabaseAdmin.from('contributions')
+      .select('contribution_date, amount')
+      .eq('member_id', memberId),
+  ]);
+
+  if (memberRes.error || !memberRes.data) {
+    return NextResponse.json({ error: 'Member not found' }, { status: 404 });
+  }
+
+  const member = memberRes.data;
+  const expectedWeekly = Number(settingsRes.data?.expected_weekly_amount ?? 20);
+  const contributions = contributionsRes.data ?? [];
+
+  // Build a map of existing amounts
+  const amountMap: Record<string, number> = {};
+  for (const c of contributions) {
+    amountMap[c.contribution_date] = Number(c.amount);
+  }
+
+  // Scan start: member's joined_date month
+  const startYm = member.joined_date.slice(0, 7);
+
+  // Scan ceiling: left_date month if set, otherwise up to 24 months beyond today
+  const phtNow = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+  const [phtY, phtM] = phtNow.slice(0, 7).split('-').map(Number);
+
+  // 24 months ahead of today
+  const futureCapM = ((phtM - 1 + 24) % 12) + 1;
+  const futureCapY = phtY + Math.floor((phtM - 1 + 24) / 12);
+  const futureCap = `${futureCapY}-${String(futureCapM).padStart(2, '0')}`;
+
+  // If member has a left_date, don't scan past that month
+  const memberCeiling = member.left_date ? member.left_date.slice(0, 7) : futureCap;
+  // Use whichever is earlier: member ceiling or future cap
+  const endYm = memberCeiling < futureCap ? memberCeiling : futureCap;
+
+  interface SundayEntry { date: string; current: number; room: number }
+  interface MonthGroup { ym: string; label: string; sundays: SundayEntry[] }
+  const groups: MonthGroup[] = [];
+
+  let [sy, sm] = startYm.split('-').map(Number);
+  const [ey, em] = endYm.split('-').map(Number);
+
+  let accumulatedRoom = 0;
+
+  while (sy < ey || (sy === ey && sm <= em)) {
+    const sundays = sundaysInMonth(sy, sm).map(toDateString);
+    const activeSundays = sundays.filter(
+      (s) => s >= member.joined_date &&
+             (member.left_date == null || s <= member.left_date) &&
+             s !== sourceDate
+    );
+
+    if (activeSundays.length > 0) {
+      const ym = `${sy}-${String(sm).padStart(2, '0')}`;
+      const label = new Date(sy, sm - 1, 1).toLocaleDateString('default', {
+        month: 'long', year: 'numeric',
+      });
+
+      const sundayEntries: SundayEntry[] = activeSundays.map((s) => {
+        const current = amountMap[s] ?? 0;
+        const room = Math.max(0, expectedWeekly - current);
+        return { date: s, current, room };
+      });
+
+      groups.push({ ym, label, sundays: sundayEntries });
+
+      // Accumulate room from this month
+      accumulatedRoom += sundayEntries.reduce((sum, s) => sum + s.room, 0);
+
+      // Stop scanning forward once we have enough room to absorb the full excess
+      // (but always finish the current month fully before stopping)
+      if (excess > 0 && accumulatedRoom >= excess) {
+        break;
+      }
+    }
+
+    sm++;
+    if (sm > 12) { sm = 1; sy++; }
+  }
+
+  return NextResponse.json({ groups, expectedWeekly });
+}

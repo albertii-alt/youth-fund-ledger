@@ -13,6 +13,7 @@ import ViewerCount from '@/components/ViewerCount';
 import CollectionProgressBar from '@/components/CollectionProgressBar';
 import HamburgerMenu from '@/components/HamburgerMenu';
 import Toast from '@/components/Toast';
+import AllocateExcessModal from '@/components/AllocateExcessModal';
 import ExportReceipt from '@/components/ExportReceipt';
 import { useExport } from '@/lib/useExport';
 import { IconInfo, IconDownload, IconSpinner } from '@/components/Icons';
@@ -20,11 +21,11 @@ import { sundaysInMonth, toDateString } from '@/lib/dates';
 
 interface Settings { church_name: string; expected_weekly_amount: number }
 interface Member { id: string; name: string; joined_date: string; left_date: string | null }
-interface Contribution { member_id: string; contribution_date: string; amount: number }
+interface Contribution { member_id: string; contribution_date: string; amount: number; allocated_from_date?: string | null; source_amount?: number | null }
 interface AggRow { member_id: string; year: number; month: number; actual: number; expected: number }
 interface MonthData { settings: Settings; members: Member[]; sundays: string[]; contributions: Contribution[]; prevMonthCollected: number | null; membersContributed: number }
 interface AllData { settings: Settings; members: Member[]; months: string[]; rows: AggRow[]; prevMonthCollected: null; membersContributed: number }
-interface EditTarget { memberId: string; date: string; memberName: string; current: number | null; currentNote: string }
+interface EditTarget { memberId: string; date: string; memberName: string; current: number | null; currentNote: string; sourceAmount?: number | null }
 interface NoteEntry { member_id: string; contribution_date: string; note: string }
 
 export default function Home() {
@@ -47,6 +48,7 @@ export default function Home() {
   const [showRecordNotice, setShowRecordNotice] = useState(false);
   const recordNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'neutral' } | null>(null);
+  const [allocationTarget, setAllocationTarget] = useState<{ memberId: string; sourceDate: string; sourceAmount: number; excess: number } | null>(null);
 
   const { receiptRef, exporting, expenses, generatedAt, triggerExport } = useExport();
 
@@ -113,12 +115,20 @@ export default function Home() {
   }, [loggedIn, allTime, year, month]);
 
   const refresh = () => {
+    // Always bust the all-time cache so Fund Balance stays current after any change.
+    allTimeCache.current = null;
     if (allTime) {
-      allTimeCache.current = null;
       fetchAllTime();
     } else {
       delete monthCache.current[`${year}-${month}`];
       fetchMonth();
+      // Re-fetch all-time data in the background so Fund Balance updates immediately.
+      fetch('/api/ledger?all=true').then((r) => r.json()).then((d) => {
+        if (d.settings && d.members) {
+          allTimeCache.current = d;
+          setAllData(d);
+        }
+      });
     }
   };
 
@@ -213,7 +223,11 @@ export default function Home() {
     const member = monthData?.members.find((m) => m.id === memberId);
     if (!member) return;
     const currentNote = notes[`${memberId}_${date}`] ?? '';
-    setEditTarget({ memberId, date, memberName: member.name, current, currentNote });
+    const contrib = monthData?.contributions.find(
+      (c) => c.member_id === memberId && c.contribution_date === date
+    );
+    const sourceAmount = contrib?.source_amount ?? null;
+    setEditTarget({ memberId, date, memberName: member.name, current, currentNote, sourceAmount });
   }
 
   async function handleSaveAmount(amount: number, note: string) {
@@ -235,6 +249,46 @@ export default function Home() {
       return next;
     });
     setEditTarget(null);
+    refresh();
+  }
+
+  async function handleSaveAllocations(allocations: Array<{ date: string; amount: number }>) {
+    if (!allocationTarget) return;
+    const res = await fetch('/api/contributions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        member_id: allocationTarget.memberId,
+        source_date: allocationTarget.sourceDate,
+        source_original_amount: allocationTarget.sourceAmount,
+        allocations: allocations.map((a) => ({
+          contribution_date: a.date,
+          amount: a.amount,
+          allocated_from_date: allocationTarget.sourceDate,
+        })),
+      }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      console.error('[handleSaveAllocations] POST failed', res.status, body);
+      throw new Error(body.error ?? 'Save failed');
+    }
+    setAllocationTarget(null);
+    refresh();
+  }
+
+  async function handleClearAllocations(member: Member, dates: string[]) {
+    if (!confirm(`Clear ${dates.length} allocated contribution${dates.length > 1 ? 's' : ''} for "${member.name}"? This cannot be undone.`)) return;
+    const res = await fetch('/api/contributions', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: member.id, dates }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      alert(body.error ?? 'Failed to clear allocations');
+      return;
+    }
     refresh();
   }
 
@@ -364,6 +418,7 @@ export default function Home() {
           onMarkAsLeft={handleMarkAsLeft}
           onReactivate={handleReactivate}
           onEditMember={setEditMember}
+          onClearAllocations={handleClearAllocations}
         />
       ) : (
         <p className="empty-state">Failed to load data.</p>
@@ -385,10 +440,37 @@ export default function Home() {
           contributionDate={editTarget.date}
           currentAmount={editTarget.current}
           currentNote={editTarget.currentNote}
+          expectedWeekly={expectedWeekly}
+          sourceAmount={editTarget.sourceAmount}
           onSave={handleSaveAmount}
           onClose={() => setEditTarget(null)}
+          onExcess={(savedAmount, excess) => {
+            setAllocationTarget({
+              memberId: editTarget.memberId,
+              sourceDate: editTarget.date,
+              sourceAmount: savedAmount,
+              excess,
+            });
+            setEditTarget(null);
+          }}
         />
       )}
+
+      {allocationTarget && monthData && (() => {
+        const member = monthData.members.find((m) => m.id === allocationTarget.memberId);
+        return (
+          <AllocateExcessModal
+            memberName={member?.name ?? ''}
+            memberId={allocationTarget.memberId}
+            sourceDate={allocationTarget.sourceDate}
+            sourceAmount={allocationTarget.sourceAmount}
+            excessAmount={allocationTarget.excess}
+            expectedWeekly={expectedWeekly}
+            onSave={handleSaveAllocations}
+            onSkip={() => setAllocationTarget(null)}
+          />
+        );
+      })()}
 
       {toast && (
         <Toast message={toast.message} type={toast.type} onDone={() => setToast(null)} />

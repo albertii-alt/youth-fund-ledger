@@ -53,28 +53,43 @@ export async function GET(req: NextRequest) {
   }
 
   if (all) {
-    // Collect all year-months that have data or joined members, plus current month
+    // Collect all year-months that have contribution data or member join dates.
+    // Future months ARE included so their actual amounts show in the right month column.
+    // expected is capped to ≤ currentYm so future months don't inflate obligations.
+    const phtNow = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+    const currentYm = phtNow.slice(0, 7);
+
     const ymSet = new Set<string>();
     for (const c of allContributions) ymSet.add(c.contribution_date.slice(0, 7));
     for (const m of members) ymSet.add(m.joined_date.slice(0, 7));
-    const phtNow = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
-    ymSet.add(phtNow.slice(0, 7));
+    ymSet.add(currentYm);
 
     const months = Array.from(ymSet).sort();
 
-    // Pre-aggregate: for each member × month, compute actual + expected
+    // Build a lookup of all contributions per member
+    const contribByMember: Record<string, typeof allContributions> = {};
+    for (const c of allContributions) {
+      if (!contribByMember[c.member_id]) contribByMember[c.member_id] = [];
+      contribByMember[c.member_id].push(c);
+    }
+
     const rows: { member_id: string; year: number; month: number; actual: number; expected: number }[] = [];
 
     for (const ym of months) {
       const [y, mo] = ym.split('-').map(Number);
       const sundays = sundaysInMonth(y, mo).map(toDateString);
+      const isFutureMonth = ym > currentYm;
+
       for (const m of members) {
-        const actual = allContributions
-          .filter((c) => c.member_id === m.id && sundays.includes(c.contribution_date))
+        const actual = (contribByMember[m.id] ?? [])
+          .filter((c) => sundays.includes(c.contribution_date))
           .reduce((sum, c) => sum + Number(c.amount), 0);
-        const expected = sundays.filter(
+
+        // expected is 0 for future months — the member hasn't been obligated yet
+        const expected = isFutureMonth ? 0 : sundays.filter(
           (s) => s >= m.joined_date && (m.left_date == null || s <= m.left_date)
         ).length * expectedWeekly;
+
         rows.push({ member_id: m.id, year: y, month: mo, actual, expected });
       }
     }

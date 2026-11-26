@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { IconEdit, IconUndo, IconUserMinus, IconCheck, IconHalfCircle, IconMinus } from '@/components/Icons';
 
 interface Member { id: string; name: string; joined_date: string; left_date: string | null }
-interface Contribution { member_id: string; contribution_date: string; amount: number }
+interface Contribution { member_id: string; contribution_date: string; amount: number; allocated_from_date?: string | null; source_amount?: number | null }
 
 interface Props {
   members: Member[];
@@ -13,23 +13,28 @@ interface Props {
   contributions: Contribution[];
   expectedWeeklyAmount: number;
   loggedIn?: boolean;
-  notes?: Record<string, string>; // keyed by `${member_id}_${contribution_date}`, treasurer-only
+  notes?: Record<string, string>;
   onEditAmount?: (memberId: string, date: string, current: number | null) => void;
   onMarkAsLeft?: (member: Member) => void;
   onReactivate?: (member: Member) => void;
   onEditMember?: (member: Member) => void;
+  onClearAllocations?: (member: Member, dates: string[]) => void;
 }
 
 function MemberActionMenu({
   member,
+  allocatedDates,
   onEditMember,
   onMarkAsLeft,
   onReactivate,
+  onClearAllocations,
 }: {
   member: Member;
+  allocatedDates: string[];
   onEditMember?: (m: Member) => void;
   onMarkAsLeft?: (m: Member) => void;
   onReactivate?: (m: Member) => void;
+  onClearAllocations?: (m: Member, dates: string[]) => void;
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -87,6 +92,15 @@ function MemberActionMenu({
               <IconUserMinus size={13} /> Mark as left
             </button>
           )}
+          {allocatedDates.length > 0 && (
+            <button
+              className="member-action-item member-action-item--danger"
+              role="menuitem"
+              onClick={() => { setOpen(false); onClearAllocations?.(member, allocatedDates); }}
+            >
+              <IconMinus size={13} /> Clear allocations ({allocatedDates.length})
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -95,10 +109,13 @@ function MemberActionMenu({
 
 export default function LedgerTable({
   members, sundays, contributions, expectedWeeklyAmount,
-  loggedIn, notes, onEditAmount, onMarkAsLeft, onReactivate, onEditMember,
+  loggedIn, notes, onEditAmount, onMarkAsLeft, onReactivate, onEditMember, onClearAllocations,
 }: Props) {
   const getAmount = (memberId: string, date: string) =>
     contributions.find((c) => c.member_id === memberId && c.contribution_date === date)?.amount ?? null;
+
+  const getAllocatedFrom = (memberId: string, date: string) =>
+    contributions.find((c) => c.member_id === memberId && c.contribution_date === date)?.allocated_from_date ?? null;
 
   const getNote = (memberId: string, date: string) =>
     notes?.[`${memberId}_${date}`] ?? '';
@@ -147,6 +164,10 @@ export default function LedgerTable({
                 {sundays.map((s) => {
                   const amount = getAmount(m.id, s);
                   const hasNote = loggedIn && !!getNote(m.id, s);
+                  const allocatedFrom = getAllocatedFrom(m.id, s);
+                  const allocatedFromDisplay = allocatedFrom
+                    ? new Date(allocatedFrom + 'T00:00:00').toLocaleDateString('default', { month: 'short', day: 'numeric' })
+                    : null;
                   const editable = s >= m.joined_date && (m.left_date == null || s <= m.left_date);
                   if (!editable) {
                     return (
@@ -163,15 +184,32 @@ export default function LedgerTable({
                             <button
                               className={amount !== null && amount > 0 ? 'stamp stamp-btn' : 'stamp-empty stamp-empty-btn'}
                               onClick={() => onEditAmount?.(m.id, s, amount)}
-                              title={hasNote ? getNote(m.id, s) : undefined}
+                              title={
+                                allocatedFromDisplay
+                                  ? `Allocated from ${allocatedFromDisplay}${hasNote ? ' · ' + getNote(m.id, s) : ''}`
+                                  : hasNote ? getNote(m.id, s) : undefined
+                              }
                             >
                               {amount !== null && amount > 0 ? `₱${Number(amount).toFixed(0)}` : ''}
                             </button>
-                            {hasNote && <span className="note-badge-dot" aria-label="has note" />}
+                            {allocatedFrom && amount !== null && amount > 0 && (
+                              <span className="alloc-badge" aria-label={`Allocated from ${allocatedFromDisplay}`} title={`Allocated from ${allocatedFromDisplay}`}>↗</span>
+                            )}
+                            {hasNote && !allocatedFrom && <span className="note-badge-dot" aria-label="has note" />}
                           </div>
                         </div>
                       ) : amount !== null && amount > 0 ? (
-                        <span className="stamp">₱{Number(amount).toFixed(0)}</span>
+                        <div className="stamp-wrap">
+                          <span
+                            className="stamp"
+                            title={allocatedFromDisplay ? `Allocated from ${allocatedFromDisplay}` : undefined}
+                          >
+                            ₱{Number(amount).toFixed(0)}
+                          </span>
+                          {allocatedFrom && (
+                            <span className="alloc-badge" aria-label={`Allocated from ${allocatedFromDisplay}`} title={`Allocated from ${allocatedFromDisplay}`}>↗</span>
+                          )}
+                        </div>
                       ) : (
                         <span className="stamp-empty" />
                       )}
@@ -190,9 +228,13 @@ export default function LedgerTable({
                   <td className="col-action">
                     <MemberActionMenu
                       member={m}
+                      allocatedDates={contributions
+                        .filter((c) => c.member_id === m.id && sundays.includes(c.contribution_date) && !!c.allocated_from_date && Number(c.amount) > 0)
+                        .map((c) => c.contribution_date)}
                       onEditMember={onEditMember}
                       onMarkAsLeft={onMarkAsLeft}
                       onReactivate={onReactivate}
+                      onClearAllocations={onClearAllocations}
                     />
                   </td>
                 )}

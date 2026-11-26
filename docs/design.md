@@ -63,7 +63,14 @@ alter table members add column left_date date;
 -- meaning "still active," which is correct for all of them.
 ```
 
-**v7 → v8 migration — treasurer-only contribution notes:**
+**v8 → v9 migration — allocated_from_date for excess contribution splitting:**
+```sql
+alter table contributions add column allocated_from_date date;
+-- No backfill needed: existing rows are direct contributions, so null means "not allocated."
+-- The column is nullable — only rows created via the allocation modal will have a value.
+-- No RLS restriction needed: this column is not sensitive (the amount itself is already public).
+```
+
 ```sql
 alter table contributions add column note text;
 -- No backfill needed: existing rows will have note = null, which means no note.

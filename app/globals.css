@@ -259,6 +259,9 @@ body {
   flex-direction: column;
   gap: 0.75rem;
 }
+.modal-alloc {
+  max-width: 480px;
+}
 .modal h2 { font-family: 'Fraunces', serif; color: #2d5a3d; font-size: 1.4rem; }
 .modal-subtitle { font-size: 0.8rem; color: #7a6f5e; }
 .pin-input {
@@ -440,6 +443,40 @@ input[type="password"].pin-input { letter-spacing: 0.2em; }
   background: #e05c2a;
   border: 2px solid #f5f0e8;
   pointer-events: none;
+}
+.alloc-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  font-size: 11px;
+  color: #2d5a3d;
+  background: #d4edda;
+  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: bold;
+  pointer-events: none;
+  line-height: 1;
+  border: 2px solid #f5f0e8;
+}
+
+/* Source-amount info banner in AmountEditModal */
+.source-amount-banner {
+  background: #fff8e6;
+  border: 1px solid #f0c040;
+  border-radius: 6px;
+  padding: 0.6rem 0.75rem;
+  font-size: 0.8rem;
+  color: #7a4f00;
+  line-height: 1.5;
+  margin-bottom: 0.75rem;
+}
+.source-amount-banner strong {
+  font-weight: 700;
+  color: #5a3800;
 }
 
 /* YearMonthPicker */
