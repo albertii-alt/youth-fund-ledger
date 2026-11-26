@@ -14,9 +14,7 @@ import CollectionProgressBar from '@/components/CollectionProgressBar';
 import HamburgerMenu from '@/components/HamburgerMenu';
 import Toast from '@/components/Toast';
 import AllocateExcessModal from '@/components/AllocateExcessModal';
-import ExportReceipt from '@/components/ExportReceipt';
-import { useExport } from '@/lib/useExport';
-import { IconInfo, IconDownload, IconSpinner } from '@/components/Icons';
+import { IconInfo } from '@/components/Icons';
 import { sundaysInMonth, toDateString } from '@/lib/dates';
 
 interface Settings { church_name: string; expected_weekly_amount: number }
@@ -50,7 +48,7 @@ export default function Home() {
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'neutral' } | null>(null);
   const [allocationTarget, setAllocationTarget] = useState<{ memberId: string; sourceDate: string; sourceAmount: number; excess: number } | null>(null);
 
-  const { receiptRef, exporting, expenses, generatedAt, triggerExport } = useExport();
+
 
   useEffect(() => {
     fetch('/api/auth/me').then((r) => r.json())
@@ -351,24 +349,6 @@ export default function Home() {
         loggedIn={loggedIn}
         onChange={(y, m) => { setYear(y); setMonth(m); setAllTime(false); }}
         onAllTime={() => setAllTime(true)}
-        actions={loggedIn ? (
-          <button
-            className="btn-export"
-            onClick={() => {
-              const label = allTime
-                ? 'all-time'
-                : `${year}-${String(month).padStart(2, '0')}`;
-              triggerExport(`fund-report-${label}`);
-            }}
-            disabled={exporting || loading}
-            aria-label="Export report as image"
-          >
-            {exporting
-              ? <><IconSpinner size={14} /> Exporting…</>
-              : <><IconDownload size={14} /> Export</>
-            }
-          </button>
-        ) : undefined}
       />
 
       {loading ? (
@@ -475,25 +455,6 @@ export default function Home() {
       {toast && (
         <Toast message={toast.message} type={toast.type} onDone={() => setToast(null)} />
       )}
-
-      {/* Hidden receipt — captured by html2canvas on export, never visible in the UI */}
-      <ExportReceipt
-        ref={receiptRef}
-        churchName={settings?.church_name ?? 'Youth Ministry'}
-        allTime={allTime}
-        year={year}
-        month={month}
-        members={members}
-        sundays={monthData?.sundays ?? []}
-        contributions={monthData?.contributions ?? []}
-        expectedWeekly={expectedWeekly}
-        allTimeMonths={allData?.months ?? []}
-        allTimeRows={allData?.rows ?? []}
-        allTimeCollected={allTimeCollected}
-        allTimeTotalExpenses={allTimeTotalExpenses}
-        expenses={expenses}
-        generatedAt={generatedAt}
-      />
     </main>
   );
 }

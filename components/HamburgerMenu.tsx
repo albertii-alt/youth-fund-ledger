@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { IconMenu, IconLock, IconKey, IconClipboard, IconExpenses } from '@/components/Icons';
+import { IconMenu, IconLock, IconKey, IconClipboard, IconExpenses, IconDownload } from '@/components/Icons';
 
 interface Props {
   loggedIn: boolean;
@@ -79,9 +79,14 @@ export default function HamburgerMenu({ loggedIn, pinSet, onLoginSuccess, onLogo
           {/* Treasurer section */}
           <div className="hd-section">
             {loggedIn ? (
-              <button className="hd-item hd-item--brass" onClick={handleLock}>
-                <IconLock size={14} /> Lock / Logout
-              </button>
+              <>
+                <Link href="/reports" className="hd-item hd-item--link" onClick={() => setOpen(false)}>
+                  <IconDownload size={14} /> Reports
+                </Link>
+                <button className="hd-item hd-item--brass" onClick={handleLock}>
+                  <IconLock size={14} /> Lock / Logout
+                </button>
+              </>
             ) : showPin ? (
               <form onSubmit={handlePinSubmit} className="hd-pin-form">
                 <p className="hd-pin-label">{pinSet ? 'Enter PIN' : 'Set a PIN'}</p>

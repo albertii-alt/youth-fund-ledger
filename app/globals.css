@@ -1261,3 +1261,214 @@ input[type="password"].pin-input { letter-spacing: 0.2em; }
 .expense-description { flex: 1; min-width: 8rem; }
 .expense-amount { font-weight: bold; white-space: nowrap; }
 .expense-actions { display: flex; gap: 0.4rem; margin-left: auto; }
+
+/* ── Reports page ── */
+.rpt-layout {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 1.5rem;
+  align-items: start;
+}
+@media (max-width: 700px) {
+  .rpt-layout { grid-template-columns: 1fr; }
+}
+
+.rpt-controls {
+  background: #fff;
+  border: 1px solid #d4c9b0;
+  border-radius: 10px;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  position: sticky;
+  top: 1rem;
+}
+
+.rpt-section-label {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #7a6f5e;
+  font-weight: bold;
+  margin-bottom: 0.5rem;
+}
+
+.rpt-section { display: flex; flex-direction: column; }
+
+.rpt-type-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.rpt-type-tab {
+  font-family: 'Space Mono', monospace;
+  font-size: 0.82rem;
+  text-align: left;
+  background: none;
+  border: 1px solid #d4c9b0;
+  border-radius: 6px;
+  padding: 0.55rem 0.75rem;
+  cursor: pointer;
+  color: #2d2a24;
+  transition: background 0.1s, border-color 0.1s;
+}
+.rpt-type-tab:hover { background: #f0ece2; }
+.rpt-type-tab--active {
+  background: #2d5a3d;
+  color: #f5f0e8;
+  border-color: #2d5a3d;
+  font-weight: bold;
+}
+
+.rpt-filter-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.rpt-generate-btn {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+.rpt-export-btn {
+  width: 100%;
+  min-height: 44px;
+  justify-content: center;
+}
+
+.rpt-preview-wrap {
+  min-height: 300px;
+}
+
+.rpt-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 260px;
+  border: 2px dashed #d4c9b0;
+  border-radius: 10px;
+  color: #9a8f7e;
+  font-size: 0.85rem;
+  text-align: center;
+  padding: 2rem;
+}
+.rpt-empty strong { color: #2d2a24; }
+
+/* ── Report receipt (the captured PNG element) ── */
+.rpt-receipt {
+  background: #fffdf7;
+  font-family: 'Space Mono', monospace;
+  font-size: 11px;
+  color: #2d2a24;
+  padding: 24px 24px 20px;
+  line-height: 1.4;
+  border: 1px solid #d4c9b0;
+  border-radius: 8px;
+  overflow-x: auto;
+}
+
+.rpt-receipt-header {
+  text-align: center;
+  margin-bottom: 14px;
+}
+.rpt-receipt-church {
+  font-family: 'Fraunces', serif;
+  font-size: 17px;
+  font-weight: 700;
+  color: #2d5a3d;
+  line-height: 1.2;
+}
+.rpt-receipt-title {
+  font-size: 11px;
+  color: #5a4e3a;
+  margin-top: 3px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+.rpt-receipt-period {
+  font-size: 12px;
+  font-weight: bold;
+  color: #2d2a24;
+  margin-top: 4px;
+}
+.rpt-receipt-divider {
+  height: 1px;
+  background: #d4c9b0;
+  margin: 10px 0;
+}
+.rpt-receipt-stats {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.rpt-receipt-stat {
+  flex: 1;
+  min-width: 80px;
+  background: #f0ece2;
+  border-radius: 6px;
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rpt-receipt-stat-label {
+  font-size: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #7a6f5e;
+}
+.rpt-receipt-stat-value {
+  font-size: 12px;
+  font-weight: bold;
+}
+.rpt-receipt-stat-expense { color: #7a4f00; }
+.rpt-receipt-footer {
+  text-align: center;
+  font-size: 9px;
+  color: #9a8f7e;
+  margin-top: 4px;
+}
+
+/* ── Report table ── */
+.rpt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10px;
+}
+.rpt-th {
+  background: #2d5a3d;
+  color: #f5f0e8;
+  padding: 5px 6px;
+  text-align: center;
+  font-weight: normal;
+  font-size: 9px;
+  white-space: nowrap;
+}
+.rpt-th-name { text-align: left; min-width: 80px; }
+.rpt-th-date { text-align: left; min-width: 70px; }
+.rpt-td {
+  padding: 4px 6px;
+  text-align: center;
+  border-bottom: 1px solid #e8e0d0;
+  white-space: nowrap;
+}
+.rpt-td-name { text-align: left; font-weight: bold; white-space: normal; word-break: break-word; }
+.rpt-td-date { text-align: left; }
+.rpt-td-na   { color: #b0a898; }
+.rpt-td-bold { font-weight: bold; }
+.rpt-td-muted { color: #7a6f5e; }
+.rpt-td-green { color: #1e4a2d; }
+.rpt-td-warn  { color: #7a4f00; }
+.rpt-total-row td {
+  background: #f0ece2;
+  font-weight: bold;
+  border-top: 1px solid #d4c9b0;
+}
