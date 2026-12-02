@@ -5,7 +5,7 @@ import { sundaysInMonth, toDateString } from '@/lib/dates';
 
 export const dynamic = 'force-dynamic';
 
-// GET /api/contributions/allocatable?member_id=<uuid>&source_date=<YYYY-MM-DD>&excess=<number>
+// GET /api/contributions/allocatable?member_id=<uuid>&source_date=<YYYY-MM-DD>
 //
 // Returns every Sunday the member is active on, grouped by month, with:
 //   - current: amount already recorded (0 if none)
@@ -13,9 +13,11 @@ export const dynamic = 'force-dynamic';
 //
 // Scan range:
 //   - Starts at the member's joined_date month
-//   - Extends forward month by month until accumulated room >= excess amount,
-//     capped at 24 months beyond today (so it never runs forever)
-//   - The source_date Sunday is excluded entirely
+//   - Extends through EVERY month up to 24 months beyond today — the treasurer
+//     chooses freely where to allocate (near or far future), so there is no
+//     early stop once accumulated room covers the excess.
+//   - Satisfied months are skipped entirely (no room by definition).
+//   - The source_date Sunday is excluded entirely.
 
 export async function GET(req: NextRequest) {
   if (!await requireSession(req)) {
@@ -25,13 +27,10 @@ export async function GET(req: NextRequest) {
   const { searchParams } = req.nextUrl;
   const memberId = searchParams.get('member_id');
   const sourceDate = searchParams.get('source_date');
-  const excessParam = searchParams.get('excess');
 
   if (!memberId || !sourceDate) {
     return NextResponse.json({ error: 'member_id and source_date are required' }, { status: 400 });
   }
-
-  const excess = excessParam ? parseFloat(excessParam) : 0;
 
   const [memberRes, settingsRes, contributionsRes] = await Promise.all([
     supabaseAdmin.from('members').select('joined_date, left_date').eq('id', memberId).single(),
@@ -78,8 +77,6 @@ export async function GET(req: NextRequest) {
   let [sy, sm] = startYm.split('-').map(Number);
   const [ey, em] = endYm.split('-').map(Number);
 
-  let accumulatedRoom = 0;
-
   while (sy < ey || (sy === ey && sm <= em)) {
     const sundays = sundaysInMonth(sy, sm).map(toDateString);
     const activeSundays = sundays.filter(
@@ -91,8 +88,7 @@ export async function GET(req: NextRequest) {
     if (activeSundays.length > 0) {
       const ym = `${sy}-${String(sm).padStart(2, '0')}`;
 
-      // Compute this month's total (excluding the source date itself)
-      // and expected (all active Sundays in this month including source date).
+      // Compute this month's total and expected (all active Sundays in this month).
       const allMonthSundays = sundays.filter(
         (s) => s >= member.joined_date && (member.left_date == null || s <= member.left_date)
       );
@@ -120,12 +116,6 @@ export async function GET(req: NextRequest) {
       const monthRoom = sundayEntries.reduce((sum, s) => sum + s.room, 0);
       if (monthRoom > 0) {
         groups.push({ ym, label, sundays: sundayEntries });
-        accumulatedRoom += monthRoom;
-
-        // Stop once we have enough room to absorb the full excess
-        if (excess > 0 && accumulatedRoom >= excess) {
-          break;
-        }
       }
     }
 

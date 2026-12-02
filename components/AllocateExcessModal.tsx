@@ -33,11 +33,13 @@ export default function AllocateExcessModal({
   const [allocations, setAllocations] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [monthFilter, setMonthFilter] = useState('all');
 
   // Load all allocatable Sundays for this member
   useEffect(() => {
     setFetching(true);
-    fetch(`/api/contributions/allocatable?member_id=${memberId}&source_date=${sourceDate}&excess=${excessAmount}`)
+    setMonthFilter('all');
+    fetch(`/api/contributions/allocatable?member_id=${memberId}&source_date=${sourceDate}`)
       .then((r) => r.json())
       .then((d) => {
         if (d.groups) {
@@ -51,9 +53,13 @@ export default function AllocateExcessModal({
         setFetchError('Could not load Sundays');
         setFetching(false);
       });
-  }, [memberId, sourceDate, excessAmount]);
+  }, [memberId, sourceDate]);
 
-  // All Sundays that still have room (room > 0)
+  // Groups visible under the current month filter
+  const visibleGroups = monthFilter === 'all' ? groups : groups.filter((g) => g.ym === monthFilter);
+
+  // All Sundays that still have room (room > 0) — across ALL months,
+  // not just the filtered view (allocations may span months)
   const allAvailable = groups.flatMap((g) => g.sundays.filter((s) => s.room > 0));
 
   // Total room across all available Sundays
@@ -184,12 +190,24 @@ export default function AllocateExcessModal({
           </p>
         </div>
 
-        {/* Quick-fill buttons */}
+        {/* Quick-fill + month filter */}
         {!fetching && allAvailable.length > 0 && (
-          <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
             <button className="btn-secondary" style={{ fontSize: '0.78rem' }} onClick={handleFillEvenly}>
               Fill available Sundays
             </button>
+            <select
+              className="ymp-select"
+              style={{ fontSize: '0.78rem', minHeight: 36, flex: 1, minWidth: 140 }}
+              value={monthFilter}
+              onChange={(e) => setMonthFilter(e.target.value)}
+              aria-label="Filter months"
+            >
+              <option value="all">All months ({groups.length})</option>
+              {groups.map((g) => (
+                <option key={g.ym} value={g.ym}>{g.label}</option>
+              ))}
+            </select>
           </div>
         )}
 
@@ -205,8 +223,12 @@ export default function AllocateExcessModal({
             <p style={{ fontSize: '0.85rem', color: '#7a6f5e', textAlign: 'center', padding: '1rem' }}>
               No other Sundays available for this member.
             </p>
+          ) : visibleGroups.length === 0 ? (
+            <p style={{ fontSize: '0.85rem', color: '#7a6f5e', textAlign: 'center', padding: '1rem' }}>
+              No Sundays with room in this month.
+            </p>
           ) : (
-            groups.map((group) => (
+            visibleGroups.map((group) => (
               <div key={group.ym} style={{ marginBottom: '0.75rem' }}>
                 <div style={{
                   fontSize: '0.72rem',
