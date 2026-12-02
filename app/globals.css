@@ -474,6 +474,43 @@ input[type="password"].pin-input { letter-spacing: 0.2em; }
   50%       { box-shadow: 0 0 0 4px rgba(245,166,35,0.2); }
 }
 
+.pin-input:disabled {
+  background: #eae4d6;
+  color: #7a6f5e;
+  cursor: not-allowed;
+  opacity: 0.8;
+}
+
+/* Locked stamp — month satisfied, click opens warning modal */
+.stamp-locked-btn { cursor: pointer; }
+.stamp-locked-btn:hover { opacity: 1; box-shadow: 0 0 0 2px #9a8f7e; }
+
+/* Warning banner in LockedCellWarningModal */
+.locked-warning-banner {
+  background: #fdecea;
+  border: 1px solid #e8a096;
+  border-radius: 6px;
+  padding: 0.6rem 0.75rem;
+  font-size: 0.8rem;
+  color: #7a2a1e;
+  line-height: 1.5;
+  margin: 0.75rem 0;
+}
+.locked-warning-banner strong { font-weight: 700; color: #5a1e14; }
+
+/* Allocation provenance banner in AmountEditModal */
+.alloc-source-banner {
+  background: #eef4ef;
+  border: 1px solid #b8d4be;
+  border-radius: 6px;
+  padding: 0.6rem 0.75rem;
+  font-size: 0.8rem;
+  color: #2d4a36;
+  line-height: 1.5;
+  margin: 0.5rem 0 0.75rem;
+}
+.alloc-source-banner strong { font-weight: 700; }
+
 /* Locked stamp — month satisfied, read-only */
 .stamp-locked {
   display: inline-block;

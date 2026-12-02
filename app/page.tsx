@@ -6,6 +6,7 @@ import YearMonthPicker from '@/components/YearMonthPicker';
 import LedgerTable from '@/components/LedgerTable';
 import AllTimeTable from '@/components/AllTimeTable';
 import AmountEditModal from '@/components/AmountEditModal';
+import LockedCellWarningModal from '@/components/LockedCellWarningModal';
 import MemberForm from '@/components/MemberForm';
 import EditMemberModal from '@/components/EditMemberModal';
 import MemberSearch from '@/components/MemberSearch';
@@ -23,7 +24,8 @@ interface Contribution { member_id: string; contribution_date: string; amount: n
 interface AggRow { member_id: string; year: number; month: number; actual: number; expected: number }
 interface MonthData { settings: Settings; members: Member[]; sundays: string[]; contributions: Contribution[]; prevMonthCollected: number | null; membersContributed: number }
 interface AllData { settings: Settings; members: Member[]; months: string[]; rows: AggRow[]; prevMonthCollected: null; membersContributed: number }
-interface EditTarget { memberId: string; date: string; memberName: string; current: number | null; currentNote: string }
+interface EditTarget { memberId: string; date: string; memberName: string; current: number | null; currentNote: string; noteOnly?: boolean; allocatedFrom?: string | null }
+interface LockWarning { memberId: string; date: string; memberName: string; current: number | null; currentNote: string; allocatedFrom: string | null; monthExpected: number }
 interface NoteEntry { member_id: string; contribution_date: string; note: string }
 
 export default function Home() {
@@ -42,6 +44,7 @@ export default function Home() {
   const [showMemberForm, setShowMemberForm] = useState(false);
   const [editMember, setEditMember] = useState<Member | null>(null);
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
+  const [lockWarning, setLockWarning] = useState<LockWarning | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [showRecordNotice, setShowRecordNotice] = useState(false);
   const recordNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -221,7 +224,32 @@ export default function Home() {
     const member = monthData?.members.find((m) => m.id === memberId);
     if (!member) return;
     const currentNote = notes[`${memberId}_${date}`] ?? '';
-    setEditTarget({ memberId, date, memberName: member.name, current, currentNote });
+    const contrib = monthData?.contributions.find(
+      (c) => c.member_id === memberId && c.contribution_date === date
+    );
+    setEditTarget({
+      memberId, date, memberName: member.name, current, currentNote,
+      noteOnly: false,
+      allocatedFrom: contrib?.allocated_from_date ?? null,
+    });
+  }
+
+  // Clicking a locked cell — show the warning modal first.
+  function openEditLocked(memberId: string, date: string, current: number | null) {
+    const member = monthData?.members.find((m) => m.id === memberId);
+    if (!member) return;
+    const currentNote = notes[`${memberId}_${date}`] ?? '';
+    const contrib = monthData?.contributions.find(
+      (c) => c.member_id === memberId && c.contribution_date === date
+    );
+    const monthExpected = (monthData?.sundays ?? currentSundays).filter(
+      (s) => s >= member.joined_date && (member.left_date == null || s <= member.left_date)
+    ).length * expectedWeekly;
+    setLockWarning({
+      memberId, date, memberName: member.name, current, currentNote,
+      allocatedFrom: contrib?.allocated_from_date ?? null,
+      monthExpected,
+    });
   }
 
   async function handleSaveAmount(amount: number, note: string) {
@@ -389,6 +417,7 @@ export default function Home() {
           loggedIn={loggedIn}
           notes={notes}
           onEditAmount={openEditModal}
+          onEditLocked={openEditLocked}
           onMarkAsLeft={handleMarkAsLeft}
           onReactivate={handleReactivate}
           onEditMember={setEditMember}
@@ -408,6 +437,43 @@ export default function Home() {
           onClose={() => setEditMember(null)}
         />
       )}
+      {lockWarning && (
+        <LockedCellWarningModal
+          memberName={lockWarning.memberName}
+          contributionDate={lockWarning.date}
+          currentAmount={lockWarning.current}
+          monthExpected={lockWarning.monthExpected}
+          allocatedFromDisplay={lockWarning.allocatedFrom
+            ? new Date(lockWarning.allocatedFrom + 'T00:00:00').toLocaleDateString('default', { month: 'short', day: 'numeric' })
+            : null}
+          onNoteOnly={() => {
+            setEditTarget({
+              memberId: lockWarning.memberId,
+              date: lockWarning.date,
+              memberName: lockWarning.memberName,
+              current: lockWarning.current,
+              currentNote: lockWarning.currentNote,
+              noteOnly: true,
+              allocatedFrom: lockWarning.allocatedFrom,
+            });
+            setLockWarning(null);
+          }}
+          onEditAmount={() => {
+            setEditTarget({
+              memberId: lockWarning.memberId,
+              date: lockWarning.date,
+              memberName: lockWarning.memberName,
+              current: lockWarning.current,
+              currentNote: lockWarning.currentNote,
+              noteOnly: false,
+              allocatedFrom: lockWarning.allocatedFrom,
+            });
+            setLockWarning(null);
+          }}
+          onClose={() => setLockWarning(null)}
+        />
+      )}
+
       {editTarget && (
         <AmountEditModal
           memberName={editTarget.memberName}
@@ -415,6 +481,10 @@ export default function Home() {
           currentAmount={editTarget.current}
           currentNote={editTarget.currentNote}
           expectedWeekly={expectedWeekly}
+          noteOnly={editTarget.noteOnly}
+          allocatedFromDisplay={editTarget.allocatedFrom
+            ? new Date(editTarget.allocatedFrom + 'T00:00:00').toLocaleDateString('default', { month: 'short', day: 'numeric' })
+            : null}
           monthExpected={(() => {
             const member = monthData?.members.find((m) => m.id === editTarget.memberId);
             if (!member) return expectedWeekly;

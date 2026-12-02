@@ -10,6 +10,8 @@ interface Props {
   expectedWeekly: number;
   monthExpected: number;
   monthActual: number;
+  noteOnly?: boolean;                 // locked month: amount read-only, note editable
+  allocatedFromDisplay?: string | null; // this cell received allocated money from this date
   onSave: (amount: number, note: string) => Promise<void>;
   onClose: () => void;
   onExcess?: (savedAmount: number, excess: number) => void;
@@ -23,6 +25,8 @@ export default function AmountEditModal({
   expectedWeekly,
   monthExpected,
   monthActual,
+  noteOnly,
+  allocatedFromDisplay,
   onSave,
   onClose,
   onExcess,
@@ -40,6 +44,10 @@ export default function AmountEditModal({
     setLoading(true);
     await onSave(parsed, note);
     setLoading(false);
+
+    // Note-only saves never change the amount, so the month total is unchanged —
+    // no excess flow. Amount edits compute the monthly excess as before.
+    if (noteOnly) return;
 
     // Excess = how much the whole month total exceeds the monthly expected.
     // monthActual excludes this cell's old value, so new month total = monthActual + parsed.
@@ -61,8 +69,15 @@ export default function AmountEditModal({
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <h2>Record Contribution</h2>
+        <h2>{noteOnly ? 'Edit Note' : 'Record Contribution'}</h2>
         <p className="modal-subtitle">{memberName} — {date}</p>
+
+        {allocatedFromDisplay && (
+          <div className="alloc-source-banner">
+            This cell received money <strong>allocated from {allocatedFromDisplay}</strong>.
+            The source Sunday was already reduced by that amount.
+          </div>
+        )}
 
         <form onSubmit={handleSubmit}>
           <div className="amount-input-wrap">
@@ -74,12 +89,19 @@ export default function AmountEditModal({
               placeholder="0.00"
               value={value}
               onChange={(e) => setValue(e.target.value)}
-              autoFocus
+              autoFocus={!noteOnly}
+              disabled={noteOnly}
               className="pin-input"
             />
           </div>
 
-          {previewExcess > 0 && (
+          {noteOnly && (
+            <p style={{ fontSize: '0.75rem', color: '#7a6f5e', marginTop: '0.35rem' }}>
+              Amount is read-only — this month is already complete. Only the note will change.
+            </p>
+          )}
+
+          {!noteOnly && previewExcess > 0 && (
             <p style={{ fontSize: '0.78rem', color: '#7a4f00', marginTop: '0.4rem' }}>
               Month total will be ₱{previewMonthTotal.toFixed(0)} — ₱{previewExcess.toFixed(0)} above
               the monthly expected (₱{monthExpected.toFixed(0)}). You can allocate the excess after saving.

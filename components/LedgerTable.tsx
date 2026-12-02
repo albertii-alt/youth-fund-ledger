@@ -15,6 +15,7 @@ interface Props {
   loggedIn?: boolean;
   notes?: Record<string, string>;
   onEditAmount?: (memberId: string, date: string, current: number | null) => void;
+  onEditLocked?: (memberId: string, date: string, current: number | null) => void;
   onMarkAsLeft?: (member: Member) => void;
   onReactivate?: (member: Member) => void;
   onEditMember?: (member: Member) => void;
@@ -109,7 +110,7 @@ function MemberActionMenu({
 
 export default function LedgerTable({
   members, sundays, contributions, expectedWeeklyAmount,
-  loggedIn, notes, onEditAmount, onMarkAsLeft, onReactivate, onEditMember, onClearAllocations,
+  loggedIn, notes, onEditAmount, onEditLocked, onMarkAsLeft, onReactivate, onEditMember, onClearAllocations,
 }: Props) {
   const getAmount = (memberId: string, date: string) =>
     contributions.find((c) => c.member_id === memberId && c.contribution_date === date)?.amount ?? null;
@@ -201,12 +202,17 @@ export default function LedgerTable({
                         <div className="cell-inner">
                           <div className="stamp-wrap">
                             {cellLocked ? (
-                              <span
-                                className={amount !== null && amount > 0 ? 'stamp stamp-locked' : 'stamp-empty stamp-locked-empty'}
-                                title="This member's contribution for this month is already complete"
+                              // Month is satisfied — clicking opens the warning modal
+                              // (note-only or guarded amount edit) via onEditLocked.
+                              <button
+                                className={amount !== null && amount > 0 ? 'stamp stamp-locked stamp-locked-btn' : 'stamp-empty stamp-locked-empty stamp-locked-btn'}
+                                onClick={() => onEditLocked?.(m.id, s, amount)}
+                                title={
+                                  `Month complete${hasNote ? ' · Note: ' + getNote(m.id, s) : ''} — click to add a note or edit`
+                                }
                               >
                                 {amount !== null && amount > 0 ? `₱${Number(amount).toFixed(0)}` : ''}
-                              </span>
+                              </button>
                             ) : (
                               <button
                                 className={

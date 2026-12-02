@@ -160,15 +160,16 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: 'Amount must be a non-negative number' }, { status: 400 });
   }
 
-  // Read previous amount for activity log (no-op check)
+  // Read previous amount + allocation linkage for the activity log and consistency rules
   const { data: existing } = await supabaseAdmin
     .from('contributions')
-    .select('amount')
+    .select('amount, allocated_from_date')
     .eq('member_id', member_id)
     .eq('contribution_date', contribution_date)
     .maybeSingle();
 
   const previousAmount = existing ? Number(existing.amount) : 0;
+  const previousAllocatedFrom = existing?.allocated_from_date ?? null;
 
   // Validate note: must be a string if provided, max 500 chars
   const noteValue: string | null =
@@ -176,13 +177,58 @@ export async function PUT(req: NextRequest) {
     : typeof note === 'string' ? (note.trim().slice(0, 500) || null)
     : null;
 
+  // If this cell received allocated money and the amount is being reduced,
+  // the difference goes back to the source Sunday — preserving the cash total.
+  // If the amount drops to 0, the linkage is cleared (nothing allocated here anymore).
+  const reduction = previousAllocatedFrom && parsed < previousAmount
+    ? previousAmount - parsed
+    : 0;
+
+  const upsertPayload: Record<string, unknown> = {
+    member_id,
+    contribution_date,
+    amount: parsed,
+    note: noteValue,
+    updated_at: new Date().toISOString(),
+  };
+  if (previousAllocatedFrom && parsed === 0) {
+    upsertPayload.allocated_from_date = null;
+  }
+
   const { data, error } = await supabaseAdmin
     .from('contributions')
-    .upsert({ member_id, contribution_date, amount: parsed, note: noteValue, updated_at: new Date().toISOString() })
+    .upsert(upsertPayload)
     .select()
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  // Restore the reduced amount to the source Sunday
+  if (reduction > 0 && previousAllocatedFrom) {
+    const { data: sourceRow } = await supabaseAdmin
+      .from('contributions')
+      .select('amount')
+      .eq('member_id', member_id)
+      .eq('contribution_date', previousAllocatedFrom)
+      .maybeSingle();
+
+    const sourceCurrent = sourceRow ? Number(sourceRow.amount) : 0;
+    const sourceNew = sourceCurrent + reduction;
+
+    await supabaseAdmin.from('contributions').upsert({
+      member_id,
+      contribution_date: previousAllocatedFrom,
+      amount: sourceNew,
+      updated_at: new Date().toISOString(),
+    });
+
+    await supabaseAdmin.from('activity_log').insert({
+      member_id,
+      contribution_date: previousAllocatedFrom,
+      previous_amount: sourceCurrent,
+      new_amount: sourceNew,
+    });
+  }
 
   // Log only if amount actually changed (FR-31: no-op saves must not log)
   if (parsed !== previousAmount) {
