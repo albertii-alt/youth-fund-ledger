@@ -14,8 +14,11 @@ interface Props {
   expectedWeeklyAmount: number;
   loggedIn?: boolean;
   notes?: Record<string, string>;
+  sources?: Array<{ member_id: string; source_date: string }>; // Sundays in this month feeding allocated rows
   onEditAmount?: (memberId: string, date: string, current: number | null) => void;
   onEditLocked?: (memberId: string, date: string, current: number | null) => void;
+  onEditSource?: (memberId: string, date: string, current: number | null) => void;
+  onAllocatedInfo?: (memberId: string, date: string, current: number | null) => void;
   onMarkAsLeft?: (member: Member) => void;
   onReactivate?: (member: Member) => void;
   onEditMember?: (member: Member) => void;
@@ -110,7 +113,8 @@ function MemberActionMenu({
 
 export default function LedgerTable({
   members, sundays, contributions, expectedWeeklyAmount,
-  loggedIn, notes, onEditAmount, onEditLocked, onMarkAsLeft, onReactivate, onEditMember, onClearAllocations,
+  loggedIn, notes, sources, onEditAmount, onEditLocked, onEditSource, onAllocatedInfo,
+  onMarkAsLeft, onReactivate, onEditMember, onClearAllocations,
 }: Props) {
   const getAmount = (memberId: string, date: string) =>
     contributions.find((c) => c.member_id === memberId && c.contribution_date === date)?.amount ?? null;
@@ -187,12 +191,21 @@ export default function LedgerTable({
                     );
                   }
 
-                  // Cells in a satisfied month are locked — rendered as read-only.
-                  const cellLocked = loggedIn && monthSatisfied;
+                  // Routing priority:
+                  // 1. Allocated cell (money moved here from a source) → locked, info modal only
+                  // 2. Source cell (feeds allocated rows elsewhere) → always editable, allocation spread shown
+                  // 3. Month satisfied → locked with warning modal (note-only or guarded amount edit)
+                  // 4. Otherwise → normal editing
+                  const isAllocated = allocatedFrom != null && amount !== null && Number(amount) > 0;
+                  const isSource = !isAllocated
+                    && (sources ?? []).some((x) => x.member_id === m.id && x.source_date === s);
+                  const sourceFeedCount = (sources ?? [])
+                    .filter((x) => x.member_id === m.id && x.source_date === s)
+                    .length;
+                  const cellLocked = loggedIn && monthSatisfied && !isAllocated && !isSource;
 
-                  // Highlight cells where the month total exceeds expected and this
-                  // cell's amount is the source of the excess — needs allocation.
-                  const hasExcess = loggedIn && !monthSatisfied && !cellLocked
+                  // Highlight cells where the month total exceeds expected — needs allocation.
+                  const hasExcess = loggedIn && !isAllocated
                     && amount !== null && Number(amount) > 0
                     && actual > expected;
 
@@ -201,9 +214,17 @@ export default function LedgerTable({
                       {loggedIn ? (
                         <div className="cell-inner">
                           <div className="stamp-wrap">
-                            {cellLocked ? (
+                            {isAllocated ? (
+                              // Locked: allocated money — edited only from its source
+                              <button
+                                className="stamp stamp-locked stamp-locked-btn stamp-allocated"
+                                onClick={() => onAllocatedInfo?.(m.id, s, amount)}
+                                title={`₱${Number(amount).toFixed(0)} allocated from ${allocatedFromDisplay}${hasNote ? ' · Note: ' + getNote(m.id, s) : ''} — edited from its source Sunday`}
+                              >
+                                ₱{Number(amount).toFixed(0)}
+                              </button>
+                            ) : cellLocked ? (
                               // Month is satisfied — clicking opens the warning modal
-                              // (note-only or guarded amount edit) via onEditLocked.
                               <button
                                 className={amount !== null && amount > 0 ? 'stamp stamp-locked stamp-locked-btn' : 'stamp-empty stamp-locked-empty stamp-locked-btn'}
                                 onClick={() => onEditLocked?.(m.id, s, amount)}
@@ -220,9 +241,11 @@ export default function LedgerTable({
                                     ? `stamp stamp-btn${hasExcess ? ' stamp-excess' : ''}`
                                     : 'stamp-empty stamp-empty-btn'
                                 }
-                                onClick={() => onEditAmount?.(m.id, s, amount)}
+                                onClick={() => isSource ? onEditSource?.(m.id, s, amount) : onEditAmount?.(m.id, s, amount)}
                                 title={
-                                  hasExcess
+                                  isSource
+                                    ? `Allocation source (feeds ${sourceFeedCount} Sunday${sourceFeedCount > 1 ? 's' : ''})${hasNote ? ' · Note: ' + getNote(m.id, s) : ''} — click to edit and re-segregate`
+                                    : hasExcess
                                     ? `Excess — month total ₱${actual} exceeds expected ₱${expected}. Click to allocate.`
                                     : allocatedFromDisplay
                                     ? `Allocated from ${allocatedFromDisplay}${hasNote ? ' · ' + getNote(m.id, s) : ''}`
@@ -234,6 +257,9 @@ export default function LedgerTable({
                             )}
                             {allocatedFrom && amount !== null && amount > 0 && (
                               <span className="alloc-badge" aria-label={`Allocated from ${allocatedFromDisplay}`} title={`Allocated from ${allocatedFromDisplay}`}>↗</span>
+                            )}
+                            {isSource && (
+                              <span className="source-badge" aria-label={`Feeds ${sourceFeedCount} allocated Sundays`} title={`Allocation source — ${sourceFeedCount} allocated Sunday${sourceFeedCount > 1 ? 's' : ''}`}>↘{sourceFeedCount}</span>
                             )}
                             {hasNote && !allocatedFrom && <span className="note-badge-dot" aria-label="has note" />}
                           </div>

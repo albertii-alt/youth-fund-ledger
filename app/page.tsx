@@ -7,6 +7,7 @@ import LedgerTable from '@/components/LedgerTable';
 import AllTimeTable from '@/components/AllTimeTable';
 import AmountEditModal from '@/components/AmountEditModal';
 import LockedCellWarningModal from '@/components/LockedCellWarningModal';
+import AllocatedCellInfoModal from '@/components/AllocatedCellInfoModal';
 import MemberForm from '@/components/MemberForm';
 import EditMemberModal from '@/components/EditMemberModal';
 import MemberSearch from '@/components/MemberSearch';
@@ -22,10 +23,11 @@ interface Settings { church_name: string; expected_weekly_amount: number }
 interface Member { id: string; name: string; joined_date: string; left_date: string | null }
 interface Contribution { member_id: string; contribution_date: string; amount: number; allocated_from_date?: string | null }
 interface AggRow { member_id: string; year: number; month: number; actual: number; expected: number }
-interface MonthData { settings: Settings; members: Member[]; sundays: string[]; contributions: Contribution[]; prevMonthCollected: number | null; membersContributed: number }
+interface MonthData { settings: Settings; members: Member[]; sundays: string[]; contributions: Contribution[]; prevMonthCollected: number | null; membersContributed: number; sources?: Array<{ member_id: string; source_date: string }> }
 interface AllData { settings: Settings; members: Member[]; months: string[]; rows: AggRow[]; prevMonthCollected: null; membersContributed: number }
-interface EditTarget { memberId: string; date: string; memberName: string; current: number | null; currentNote: string; noteOnly?: boolean; allocatedFrom?: string | null }
+interface EditTarget { memberId: string; date: string; memberName: string; current: number | null; currentNote: string; noteOnly?: boolean; allocatedFrom?: string | null; isSource?: boolean; sourceAllocations?: Array<{ contribution_date: string; amount: number }>; initialAmount?: number | null }
 interface LockWarning { memberId: string; date: string; memberName: string; current: number | null; currentNote: string; allocatedFrom: string | null; monthExpected: number }
+interface AllocatedInfo { memberId: string; date: string; memberName: string; current: number | null; currentNote: string; allocatedFrom: string }
 interface NoteEntry { member_id: string; contribution_date: string; note: string }
 
 export default function Home() {
@@ -45,6 +47,7 @@ export default function Home() {
   const [editMember, setEditMember] = useState<Member | null>(null);
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
   const [lockWarning, setLockWarning] = useState<LockWarning | null>(null);
+  const [allocatedInfo, setAllocatedInfo] = useState<AllocatedInfo | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [showRecordNotice, setShowRecordNotice] = useState(false);
   const recordNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -252,12 +255,60 @@ export default function Home() {
     });
   }
 
+  // Clicking an allocated cell — info modal, note-only editing.
+  function openAllocatedInfo(memberId: string, date: string, current: number | null) {
+    const member = monthData?.members.find((m) => m.id === memberId);
+    if (!member) return;
+    const currentNote = notes[`${memberId}_${date}`] ?? '';
+    const contrib = monthData?.contributions.find(
+      (c) => c.member_id === memberId && c.contribution_date === date
+    );
+    if (!contrib?.allocated_from_date) return;
+    setAllocatedInfo({
+      memberId, date, memberName: member.name, current, currentNote,
+      allocatedFrom: contrib.allocated_from_date,
+    });
+  }
+
+  // Clicking a source Sunday — fetch its allocation spread, then open the
+  // edit modal with the FULL payment (stored + allocated out).
+  async function openEditSource(memberId: string, date: string, current: number | null) {
+    const member = monthData?.members.find((m) => m.id === memberId);
+    if (!member) return;
+    const currentNote = notes[`${memberId}_${date}`] ?? '';
+
+    let sourceAllocations: Array<{ contribution_date: string; amount: number }> = [];
+    try {
+      const res = await fetch(`/api/contributions/allocations?member_id=${memberId}&source_date=${date}`);
+      const d = await res.json();
+      if (Array.isArray(d.allocations)) sourceAllocations = d.allocations;
+    } catch {
+      // fall through with empty spread — the modal still works
+    }
+
+    const allocatedTotal = sourceAllocations.reduce((sum, a) => sum + Number(a.amount), 0);
+    const fullAmount = (current ?? 0) + allocatedTotal;
+
+    setEditTarget({
+      memberId, date, memberName: member.name, current, currentNote,
+      isSource: true,
+      sourceAllocations,
+      initialAmount: fullAmount,
+    });
+  }
+
   async function handleSaveAmount(amount: number, note: string) {
     if (!editTarget) return;
     await fetch('/api/contributions', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ member_id: editTarget.memberId, contribution_date: editTarget.date, amount, note }),
+      body: JSON.stringify({
+        member_id: editTarget.memberId,
+        contribution_date: editTarget.date,
+        amount,
+        note,
+        ...(editTarget.isSource ? { source_reset: true } : {}),
+      }),
     });
     // Update local notes map so the indicator reflects immediately without a refetch
     const key = `${editTarget.memberId}_${editTarget.date}`;
@@ -416,8 +467,11 @@ export default function Home() {
           expectedWeeklyAmount={expectedWeekly}
           loggedIn={loggedIn}
           notes={notes}
+          sources={monthData.sources}
           onEditAmount={openEditModal}
           onEditLocked={openEditLocked}
+          onEditSource={openEditSource}
+          onAllocatedInfo={openAllocatedInfo}
           onMarkAsLeft={handleMarkAsLeft}
           onReactivate={handleReactivate}
           onEditMember={setEditMember}
@@ -474,6 +528,29 @@ export default function Home() {
         />
       )}
 
+      {allocatedInfo && (
+        <AllocatedCellInfoModal
+          memberName={allocatedInfo.memberName}
+          contributionDate={allocatedInfo.date}
+          currentAmount={allocatedInfo.current}
+          allocatedFromDisplay={new Date(allocatedInfo.allocatedFrom + 'T00:00:00').toLocaleDateString('default', { month: 'short', day: 'numeric', year: 'numeric' })}
+          currentNote={allocatedInfo.currentNote}
+          onEditNote={() => {
+            setEditTarget({
+              memberId: allocatedInfo.memberId,
+              date: allocatedInfo.date,
+              memberName: allocatedInfo.memberName,
+              current: allocatedInfo.current,
+              currentNote: allocatedInfo.currentNote,
+              noteOnly: true,
+              allocatedFrom: allocatedInfo.allocatedFrom,
+            });
+            setAllocatedInfo(null);
+          }}
+          onClose={() => setAllocatedInfo(null)}
+        />
+      )}
+
       {editTarget && (
         <AmountEditModal
           memberName={editTarget.memberName}
@@ -482,6 +559,9 @@ export default function Home() {
           currentNote={editTarget.currentNote}
           expectedWeekly={expectedWeekly}
           noteOnly={editTarget.noteOnly}
+          isSource={editTarget.isSource}
+          sourceAllocations={editTarget.sourceAllocations}
+          initialAmount={editTarget.initialAmount}
           allocatedFromDisplay={editTarget.allocatedFrom
             ? new Date(editTarget.allocatedFrom + 'T00:00:00').toLocaleDateString('default', { month: 'short', day: 'numeric' })
             : null}

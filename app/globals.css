@@ -498,7 +498,34 @@ input[type="password"].pin-input { letter-spacing: 0.2em; }
 }
 .locked-warning-banner strong { font-weight: 700; color: #5a1e14; }
 
-/* Allocation provenance banner in AmountEditModal */
+/* Allocated-cell locked stamp — grey-blue, provenance-locked */
+.stamp-allocated {
+  background: #5a6e7a;
+}
+
+/* Source badge — Sunday that feeds allocated rows */
+.source-badge {
+  position: absolute;
+  bottom: -6px;
+  right: -6px;
+  font-size: 9px;
+  color: #2d5a3d;
+  background: #d4edda;
+  border-radius: 8px;
+  padding: 0 3px;
+  font-weight: bold;
+  pointer-events: none;
+  line-height: 1.2;
+  border: 2px solid #f5f0e8;
+}
+
+/* Allocation spread list in source edit modal */
+.alloc-spread-list {
+  margin: 0.4rem 0 0 0;
+  padding-left: 1.2rem;
+  font-size: 0.78rem;
+}
+.alloc-spread-list li { margin: 0.15rem 0; }
 .alloc-source-banner {
   background: #eef4ef;
   border: 1px solid #b8d4be;

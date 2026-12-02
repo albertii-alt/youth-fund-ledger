@@ -10,8 +10,11 @@ interface Props {
   expectedWeekly: number;
   monthExpected: number;
   monthActual: number;
-  noteOnly?: boolean;                 // locked month: amount read-only, note editable
-  allocatedFromDisplay?: string | null; // this cell received allocated money from this date
+  noteOnly?: boolean;
+  allocatedFromDisplay?: string | null;
+  isSource?: boolean;                 // this Sunday feeds allocated rows elsewhere
+  sourceAllocations?: Array<{ contribution_date: string; amount: number }>; // the spread
+  initialAmount?: number | null;      // override for the input's starting value (full payment for sources)
   onSave: (amount: number, note: string) => Promise<void>;
   onClose: () => void;
   onExcess?: (savedAmount: number, excess: number) => void;
@@ -27,11 +30,18 @@ export default function AmountEditModal({
   monthActual,
   noteOnly,
   allocatedFromDisplay,
+  isSource,
+  sourceAllocations,
+  initialAmount,
   onSave,
   onClose,
   onExcess,
 }: Props) {
-  const [value, setValue] = useState(currentAmount !== null ? String(currentAmount) : '');
+  const [value, setValue] = useState(
+    initialAmount != null ? String(initialAmount)
+    : currentAmount !== null ? String(currentAmount)
+    : ''
+  );
   const [note, setNote] = useState(currentNote);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -72,7 +82,26 @@ export default function AmountEditModal({
         <h2>{noteOnly ? 'Edit Note' : 'Record Contribution'}</h2>
         <p className="modal-subtitle">{memberName} — {date}</p>
 
-        {allocatedFromDisplay && (
+        {isSource && sourceAllocations && sourceAllocations.length > 0 && (
+          <div className="alloc-source-banner">
+            <strong>Allocation source.</strong> This Sunday currently feeds
+            {' '}{sourceAllocations.length} allocated Sunday{sourceAllocations.length > 1 ? 's' : ''}:
+            <ul className="alloc-spread-list">
+              {sourceAllocations.map((a) => (
+                <li key={a.contribution_date}>
+                  {new Date(a.contribution_date + 'T00:00:00').toLocaleDateString('default', { month: 'short', day: 'numeric', year: 'numeric' })}
+                  {' '}— ₱{Number(a.amount).toFixed(0)}
+                </li>
+              ))}
+            </ul>
+            <p style={{ marginTop: '0.4rem' }}>
+              Enter the <strong>total amount paid</strong> on this Sunday. Saving clears the
+              spread above and re-opens allocation so the excess is segregated again.
+            </p>
+          </div>
+        )}
+
+        {allocatedFromDisplay && !isSource && (
           <div className="alloc-source-banner">
             This cell received money <strong>allocated from {allocatedFromDisplay}</strong>.
             The source Sunday was already reduced by that amount.
@@ -80,19 +109,22 @@ export default function AmountEditModal({
         )}
 
         <form onSubmit={handleSubmit}>
-          <div className="amount-input-wrap">
-            <span className="amount-prefix">₱</span>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              placeholder="0.00"
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              autoFocus={!noteOnly}
-              disabled={noteOnly}
-              className="pin-input"
-            />
+          <div className="form-field">
+            <label>{isSource ? 'Total paid on this Sunday' : 'Amount'}</label>
+            <div className="amount-input-wrap">
+              <span className="amount-prefix">₱</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="0.00"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                autoFocus={!noteOnly}
+                disabled={noteOnly}
+                className="pin-input"
+              />
+            </div>
           </div>
 
           {noteOnly && (

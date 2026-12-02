@@ -49,7 +49,17 @@ export async function GET(req: NextRequest) {
       contributions.filter((c) => c.member_id === m.id).reduce((s, c) => s + Number(c.amount), 0) > 0
     ).length;
 
-    return NextResponse.json({ settings, members: activeMembers, sundays, contributions, prevMonthCollected, membersContributed });
+    // Sources: (member, Sunday) pairs IN THIS MONTH that other contribution rows
+    // point back to via allocated_from_date. Needed because the monthly
+    // `contributions` array only contains this month's rows — the allocated
+    // targets live in other months.
+    const sources = allContributions
+      .filter((c) => c.allocated_from_date != null && Number(c.amount) > 0 && sundays.includes(c.allocated_from_date))
+      .map((c) => ({ member_id: c.member_id, source_date: c.allocated_from_date as string }))
+      // dedupe (multiple targets can share one source)
+      .filter((v, i, arr) => arr.findIndex((x) => x.member_id === v.member_id && x.source_date === v.source_date) === i);
+
+    return NextResponse.json({ settings, members: activeMembers, sundays, contributions, prevMonthCollected, membersContributed, sources });
   }
 
   if (all) {

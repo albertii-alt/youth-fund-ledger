@@ -130,7 +130,7 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const { member_id, contribution_date, amount, note } = await req.json();
+  const { member_id, contribution_date, amount, note, source_reset } = await req.json();
 
   if (!member_id || !contribution_date) {
     return NextResponse.json({ error: 'member_id and contribution_date are required' }, { status: 400 });
@@ -183,6 +183,39 @@ export async function PUT(req: NextRequest) {
   const reduction = previousAllocatedFrom && parsed < previousAmount
     ? previousAmount - parsed
     : 0;
+
+  // Source reset: the treasurer edited a SOURCE Sunday. The amount entered is
+  // the FULL payment. Clear every row allocated from this date (zeroing amounts
+  // and clearing linkage), then set the source to the full payment. The client
+  // will re-run the excess allocation flow so the spread gets rebuilt.
+  if (source_reset) {
+    const { data: targetRows } = await supabaseAdmin
+      .from('contributions')
+      .select('contribution_date, amount')
+      .eq('member_id', member_id)
+      .eq('allocated_from_date', contribution_date)
+      .gt('amount', 0);
+
+    if (targetRows && targetRows.length > 0) {
+      const clearRows = targetRows.map((r) => ({
+        member_id,
+        contribution_date: r.contribution_date,
+        amount: 0,
+        allocated_from_date: null,
+        updated_at: new Date().toISOString(),
+      }));
+      const { error: clearError } = await supabaseAdmin.from('contributions').upsert(clearRows);
+      if (clearError) return NextResponse.json({ error: clearError.message }, { status: 500 });
+
+      const clearLogs = targetRows.map((r) => ({
+        member_id,
+        contribution_date: r.contribution_date,
+        previous_amount: Number(r.amount),
+        new_amount: 0,
+      }));
+      await supabaseAdmin.from('activity_log').insert(clearLogs);
+    }
+  }
 
   const upsertPayload: Record<string, unknown> = {
     member_id,
