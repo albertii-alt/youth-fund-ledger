@@ -71,11 +71,13 @@ export async function GET(req: NextRequest) {
   const endYm = memberCeiling < futureCap ? memberCeiling : futureCap;
 
   interface SundayEntry { date: string; current: number; room: number }
-  interface MonthGroup { ym: string; label: string; sundays: SundayEntry[] }
+  interface MonthGroup { ym: string; label: string; debt: number; sundays: SundayEntry[] }
   const groups: MonthGroup[] = [];
 
   let [sy, sm] = startYm.split('-').map(Number);
   const [ey, em] = endYm.split('-').map(Number);
+
+  const sourceYm = sourceDate.slice(0, 7);
 
   while (sy < ey || (sy === ey && sm <= em)) {
     const sundays = sundaysInMonth(sy, sm).map(toDateString);
@@ -95,27 +97,23 @@ export async function GET(req: NextRequest) {
       const monthExpected = allMonthSundays.length * expectedWeekly;
       const monthTotal = allMonthSundays.reduce((sum, s) => sum + (amountMap[s] ?? 0), 0);
 
-      // Skip months that are already satisfied — no room to allocate into.
-      if (monthExpected > 0 && monthTotal >= monthExpected) {
-        sm++;
-        if (sm > 12) { sm = 1; sy++; }
-        continue;
-      }
+      // The month's true debt: what it still needs to be satisfied. A month with
+      // overpaid Sundays has empty-Sunday room but NOT debt — filling that room
+      // would overpay the month (money that belongs elsewhere).
+      const monthDebt = Math.max(0, monthExpected - monthTotal);
 
-      const label = new Date(sy, sm - 1, 1).toLocaleDateString('default', {
-        month: 'long', year: 'numeric',
-      });
+      if (monthDebt > 0) {
+        const label = new Date(sy, sm - 1, 1).toLocaleDateString('default', {
+          month: 'long', year: 'numeric',
+        });
 
-      const sundayEntries: SundayEntry[] = activeSundays.map((s) => {
-        const current = amountMap[s] ?? 0;
-        const room = Math.max(0, expectedWeekly - current);
-        return { date: s, current, room };
-      });
+        const sundayEntries: SundayEntry[] = activeSundays.map((s) => {
+          const current = amountMap[s] ?? 0;
+          const room = Math.max(0, expectedWeekly - current);
+          return { date: s, current, room };
+        });
 
-      // Only add the month if it has at least one Sunday with room
-      const monthRoom = sundayEntries.reduce((sum, s) => sum + s.room, 0);
-      if (monthRoom > 0) {
-        groups.push({ ym, label, sundays: sundayEntries });
+        groups.push({ ym, label, debt: monthDebt, sundays: sundayEntries });
       }
     }
 
@@ -123,5 +121,11 @@ export async function GET(req: NextRequest) {
     if (sm > 12) { sm = 1; sy++; }
   }
 
-  return NextResponse.json({ groups, expectedWeekly });
+  // Past debt: total debt of months strictly before the source Sunday's month.
+  // This is what "settle past months first" fills before anything else.
+  const pastDebt = groups
+    .filter((g) => g.ym < sourceYm)
+    .reduce((sum, g) => sum + g.debt, 0);
+
+  return NextResponse.json({ groups, expectedWeekly, pastDebt });
 }

@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { IconInfo, IconSpinner } from '@/components/Icons';
 
 interface SundayEntry { date: string; current: number; room: number }
-interface MonthGroup { ym: string; label: string; sundays: SundayEntry[] }
+interface MonthGroup { ym: string; label: string; debt: number; sundays: SundayEntry[] }
 
 interface Props {
   memberName: string;
@@ -34,16 +34,25 @@ export default function AllocateExcessModal({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [monthFilter, setMonthFilter] = useState('all');
+  const [distribute, setDistribute] = useState(excessAmount);
+  const [pastDebt, setPastDebt] = useState(0);
 
   // Load all allocatable Sundays for this member
   useEffect(() => {
     setFetching(true);
     setMonthFilter('all');
+    setAllocations({});
     fetch(`/api/contributions/allocatable?member_id=${memberId}&source_date=${sourceDate}`)
       .then((r) => r.json())
       .then((d) => {
         if (d.groups) {
           setGroups(d.groups);
+          const pd = Number(d.pastDebt ?? 0);
+          setPastDebt(pd);
+          // Default distribution: settle past debt first, else the strict excess.
+          // Never more than the payment itself.
+          const suggested = Math.max(excessAmount, Math.min(pd, sourceAmount));
+          setDistribute(Math.min(suggested, sourceAmount));
         } else {
           setFetchError('Could not load Sundays');
         }
@@ -53,7 +62,7 @@ export default function AllocateExcessModal({
         setFetchError('Could not load Sundays');
         setFetching(false);
       });
-  }, [memberId, sourceDate]);
+  }, [memberId, sourceDate, excessAmount, sourceAmount]);
 
   // Groups visible under the current month filter
   const visibleGroups = monthFilter === 'all' ? groups : groups.filter((g) => g.ym === monthFilter);
@@ -62,20 +71,21 @@ export default function AllocateExcessModal({
   // not just the filtered view (allocations may span months)
   const allAvailable = groups.flatMap((g) => g.sundays.filter((s) => s.room > 0));
 
-  // Total room across all available Sundays
-  const totalRoomAvailable = allAvailable.reduce((sum, s) => sum + s.room, 0);
+  // Total allocatable = sum of month debts (NOT per-Sunday rooms — a month
+  // with an overpaid Sunday has room it doesn't need)
+  const totalRoomAvailable = groups.reduce((sum, g) => sum + g.debt, 0);
 
   // Total allocated so far (clamped to room per cell)
   const totalAllocated = Object.entries(allocations).reduce((sum, [date, raw]) => {
     const parsed = parseFloat(raw);
     if (isNaN(parsed) || parsed <= 0) return sum;
-    // Find the room for this date
     const entry = groups.flatMap((g) => g.sundays).find((s) => s.date === date);
     const room = entry?.room ?? 0;
     return sum + Math.min(parsed, room);
   }, 0);
 
-  const remaining = excessAmount - totalAllocated;
+  const remaining = distribute - totalAllocated;
+  const sourceKeeps = sourceAmount - totalAllocated;
 
   function getRoom(date: string) {
     return groups.flatMap((g) => g.sundays).find((s) => s.date === date)?.room ?? 0;
@@ -83,7 +93,6 @@ export default function AllocateExcessModal({
 
   function handleInputChange(date: string, raw: string) {
     const room = getRoom(date);
-    // Clamp the value to room immediately
     const parsed = parseFloat(raw);
     if (!isNaN(parsed) && parsed > room) {
       setAllocations((prev) => ({ ...prev, [date]: String(room) }));
@@ -93,30 +102,27 @@ export default function AllocateExcessModal({
     setSaveError('');
   }
 
-  function handleFillEvenly() {
-    if (allAvailable.length === 0) return;
-    let leftover = excessAmount;
+  // Fill: settle past months first (earliest month, up to its debt), then
+  // continue into future months. Within a month, fill Sundays in order,
+  // never exceeding the month's debt.
+  function handleFill() {
+    if (groups.length === 0) return;
+    let leftover = distribute;
     const result: Record<string, string> = {};
-    for (const s of allAvailable) {
-      if (leftover <= 0) break;
-      const toAllocate = Math.min(s.room, leftover);
-      result[s.date] = String(toAllocate);
-      leftover -= toAllocate;
-    }
-    setAllocations(result);
-    setSaveError('');
-  }
 
-  function handleFillExpected() {
-    // Fill each Sunday up to expectedWeekly (i.e. fill to full), capped by room
-    let leftover = excessAmount;
-    const result: Record<string, string> = {};
-    for (const s of allAvailable) {
+    for (const g of groups) {
       if (leftover <= 0) break;
-      const toAllocate = Math.min(s.room, leftover);
-      result[s.date] = String(toAllocate);
-      leftover -= toAllocate;
+      let monthGive = Math.min(leftover, g.debt);
+      for (const s of g.sundays) {
+        if (monthGive <= 0) break;
+        if (s.room <= 0) continue;
+        const amt = Math.min(s.room, monthGive);
+        result[s.date] = String(amt);
+        monthGive -= amt;
+      }
+      leftover -= Math.min(leftover, g.debt);
     }
+
     setAllocations(result);
     setSaveError('');
   }
@@ -142,9 +148,11 @@ export default function AllocateExcessModal({
   const sourceDateDisplay = new Date(sourceDate + 'T00:00:00').toLocaleDateString('default', {
     month: 'long', day: 'numeric', year: 'numeric',
   });
+  const sourceDateShort = new Date(sourceDate + 'T00:00:00').toLocaleDateString('default', {
+    month: 'short', day: 'numeric',
+  });
 
-  // True when every available Sunday is at max and there's still unallocated excess
-  const noCapacityLeft = !fetching && remaining > 0 && totalAllocated >= totalRoomAvailable && totalRoomAvailable < excessAmount;
+  const noCapacityLeft = !fetching && remaining > 0 && totalAllocated >= totalRoomAvailable && totalRoomAvailable < distribute;
 
   const remainingColor = remaining < 0
     ? '#b5362a'
@@ -161,13 +169,48 @@ export default function AllocateExcessModal({
         ? '#fdecea'
         : '#fef3cd';
 
+  const distributeMax = Math.min(sourceAmount, Math.max(totalRoomAvailable, distribute));
+
   return (
     <div className="modal-overlay" onClick={onSkip}>
       <div className="modal modal-alloc" onClick={(e) => e.stopPropagation()}>
-        <h2>Allocate Excess</h2>
+        <h2>Allocate Payment</h2>
         <p className="modal-subtitle">
-          {memberName} — ₱{sourceAmount} recorded on {sourceDateDisplay}
+          {memberName} — ₱{sourceAmount.toFixed(0)} recorded on {sourceDateDisplay}
         </p>
+
+        {pastDebt > 0 && (
+          <div style={{ background: '#eef4ef', border: '1px solid #b8d4be', borderRadius: 6, padding: '0.6rem 0.75rem', fontSize: '0.8rem', color: '#2d4a36', marginTop: '0.75rem', lineHeight: 1.5 }}>
+            Past months still owe <strong>₱{pastDebt.toFixed(0)}</strong>. Filling settles them first —
+            the rest stays on {sourceDateShort}.
+          </div>
+        )}
+
+        {/* Amount to distribute */}
+        <div className="form-field" style={{ marginTop: '0.75rem' }}>
+          <label htmlFor="distribute-amount">Amount to distribute</label>
+          <div className="amount-input-wrap">
+            <span className="amount-prefix">₱</span>
+            <input
+              id="distribute-amount"
+              type="number"
+              min="0"
+              max={distributeMax}
+              step="0.01"
+              value={String(distribute)}
+              onChange={(e) => {
+                const v = parseFloat(e.target.value);
+                setDistribute(isNaN(v) || v < 0 ? 0 : v);
+                setSaveError('');
+              }}
+              className="pin-input"
+            />
+          </div>
+          <span style={{ fontSize: '0.72rem', color: '#7a6f5e' }}>
+            ₱{sourceAmount.toFixed(0)} payment — ₱{sourceKeeps.toFixed(0)} stays on {sourceDateShort} ·
+            {' '}past debt ₱{pastDebt.toFixed(0)} · monthly excess ₱{excessAmount.toFixed(0)}
+          </span>
+        </div>
 
         {/* Remaining tracker */}
         <div style={{ background: remainingBg, padding: '0.65rem 0.85rem', borderRadius: '6px', marginTop: '0.75rem' }}>
@@ -175,26 +218,26 @@ export default function AllocateExcessModal({
             <IconInfo size={14} />
             <span style={{ fontSize: '0.85rem', fontWeight: 'bold', color: remainingColor }}>
               {remaining === 0
-                ? `✓ All ₱${excessAmount.toFixed(0)} allocated`
+                ? `✓ All ₱${distribute.toFixed(0)} allocated`
                 : remaining < 0
                   ? `Over-allocated by ₱${Math.abs(remaining).toFixed(2)}`
                   : noCapacityLeft
-                    ? `₱${remaining.toFixed(0)} unallocated — no more Sunday capacity`
+                    ? `₱${remaining.toFixed(0)} unallocated — no more month capacity`
                     : `Remaining to allocate: ₱${remaining.toFixed(2)}`}
             </span>
           </div>
           <p style={{ fontSize: '0.72rem', color: '#5a4e3a', marginTop: '0.2rem', paddingLeft: '1.5rem' }}>
             {noCapacityLeft
-              ? `All Sundays are at ₱${expectedWeekly}. ₱${remaining.toFixed(0)} will stay on ${new Date(sourceDate + 'T00:00:00').toLocaleDateString('default', { month: 'short', day: 'numeric' })}.`
-              : `Max ₱${expectedWeekly} per Sunday. Sundays already at ₱${expectedWeekly} are locked.`}
+              ? `All months are satisfied. ₱${remaining.toFixed(0)} will stay on ${sourceDateShort}.`
+              : `Each month fills only up to what it still owes. Max ₱${expectedWeekly} per Sunday.`}
           </p>
         </div>
 
         {/* Quick-fill + month filter */}
         {!fetching && allAvailable.length > 0 && (
           <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            <button className="btn-secondary" style={{ fontSize: '0.78rem' }} onClick={handleFillEvenly}>
-              Fill available Sundays
+            <button className="btn-secondary" style={{ fontSize: '0.78rem' }} onClick={handleFill}>
+              Fill — settle past first
             </button>
             <select
               className="ymp-select"
@@ -221,7 +264,7 @@ export default function AllocateExcessModal({
             <p className="modal-error">{fetchError}</p>
           ) : groups.length === 0 ? (
             <p style={{ fontSize: '0.85rem', color: '#7a6f5e', textAlign: 'center', padding: '1rem' }}>
-              No other Sundays available for this member.
+              No months need payment — everything up to {sourceDateShort} is settled.
             </p>
           ) : visibleGroups.length === 0 ? (
             <p style={{ fontSize: '0.85rem', color: '#7a6f5e', textAlign: 'center', padding: '1rem' }}>
@@ -239,8 +282,11 @@ export default function AllocateExcessModal({
                   padding: '0.3rem 0',
                   borderBottom: '1px solid #d4c9b0',
                   marginBottom: '0.25rem',
+                  display: 'flex',
+                  justifyContent: 'space-between',
                 }}>
-                  {group.label}
+                  <span>{group.label}</span>
+                  <span style={{ color: '#b5862a' }}>owes ₱{group.debt.toFixed(0)}</span>
                 </div>
                 {group.sundays.map((s) => {
                   const dateDisplay = new Date(s.date + 'T00:00:00').toLocaleDateString('default', {
@@ -274,7 +320,6 @@ export default function AllocateExcessModal({
                           borderRadius: '999px',
                           overflow: 'hidden',
                         }}>
-                          {/* existing amount */}
                           <div style={{
                             position: 'absolute',
                             left: 0, top: 0, bottom: 0,
@@ -283,7 +328,6 @@ export default function AllocateExcessModal({
                             borderRadius: '999px',
                             transition: 'width 0.15s',
                           }} />
-                          {/* newly allocated amount */}
                           {allocatedHere > 0 && (
                             <div style={{
                               position: 'absolute',
@@ -360,7 +404,7 @@ export default function AllocateExcessModal({
             {saving
               ? 'Saving…'
               : totalAllocated > 0
-                ? `Save ₱${totalAllocated.toFixed(0)}`
+                ? `Save ₱${totalAllocated.toFixed(0)} to ${Object.values(allocations).filter(v => parseFloat(v) > 0).length} Sundays`
                 : 'Save'}
           </button>
         </div>
