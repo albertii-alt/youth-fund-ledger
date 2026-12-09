@@ -16,6 +16,7 @@ interface Props {
   sourceAllocations?: Array<{ contribution_date: string; amount: number }>; // the spread
   initialAmount?: number | null;      // override for the input's starting value (full payment for sources)
   onSave: (amount: number, note: string) => Promise<void>;
+  onSaveNoteOnly?: (note: string) => Promise<void>; // skips source_reset + excess
   onClose: () => void;
   onExcess?: (savedAmount: number, excess: number) => void;
 }
@@ -34,6 +35,7 @@ export default function AmountEditModal({
   sourceAllocations,
   initialAmount,
   onSave,
+  onSaveNoteOnly,
   onClose,
   onExcess,
 }: Props) {
@@ -45,22 +47,34 @@ export default function AmountEditModal({
   const [note, setNote] = useState(currentNote);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  // noteOnlyMode can be forced via prop OR toggled by the treasurer via button
+  const [noteOnlyMode, setNoteOnlyMode] = useState(noteOnly ?? false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const parsed = parseFloat(value);
-    if (isNaN(parsed) || parsed < 0) { setError('Enter a valid amount (0 or more)'); return; }
-    if (parsed > 100000) { setError('Amount seems too large'); return; }
     setLoading(true);
+
+    if (noteOnlyMode) {
+      // Skip amount validation and excess flow entirely — only the note changes.
+      if (onSaveNoteOnly) {
+        await onSaveNoteOnly(note);
+      } else {
+        // Fallback: pass the unchanged current amount through the normal save.
+        const parsed = initialAmount != null ? initialAmount
+          : currentAmount !== null ? currentAmount : 0;
+        await onSave(parsed as number, note);
+      }
+      setLoading(false);
+      return;
+    }
+
+    const parsed = parseFloat(value);
+    if (isNaN(parsed) || parsed < 0) { setLoading(false); setError('Enter a valid amount (0 or more)'); return; }
+    if (parsed > 100000) { setLoading(false); setError('Amount seems too large'); return; }
     await onSave(parsed, note);
     setLoading(false);
 
-    // Note-only saves never change the amount, so the month total is unchanged —
-    // no excess flow. Amount edits compute the monthly excess as before.
-    if (noteOnly) return;
-
     // Excess = how much the whole month total exceeds the monthly expected.
-    // monthActual excludes this cell's old value, so new month total = monthActual + parsed.
     const newMonthTotal = monthActual + parsed;
     const excess = newMonthTotal - monthExpected;
     if (excess > 0 && onExcess) {
@@ -79,7 +93,7 @@ export default function AmountEditModal({
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <h2>{noteOnly ? 'Edit Note' : 'Record Contribution'}</h2>
+        <h2>{noteOnlyMode ? 'Edit Note' : 'Record Contribution'}</h2>
         <p className="modal-subtitle">{memberName} — {date}</p>
 
         {isSource && sourceAllocations && sourceAllocations.length > 0 && (
@@ -94,10 +108,12 @@ export default function AmountEditModal({
                 </li>
               ))}
             </ul>
-            <p style={{ marginTop: '0.4rem' }}>
-              Enter the <strong>total amount paid</strong> on this Sunday. Saving clears the
-              spread above and re-opens allocation so the excess is segregated again.
-            </p>
+            {!noteOnlyMode && (
+              <p style={{ marginTop: '0.4rem' }}>
+                Enter the <strong>total amount paid</strong> on this Sunday. Saving clears the
+                spread above and re-opens allocation so the excess is segregated again.
+              </p>
+            )}
           </div>
         )}
 
@@ -110,7 +126,7 @@ export default function AmountEditModal({
 
         <form onSubmit={handleSubmit}>
           <div className="form-field">
-            <label>{isSource ? 'Total paid on this Sunday' : 'Amount'}</label>
+            <label>{isSource && !noteOnlyMode ? 'Total paid on this Sunday' : 'Amount'}</label>
             <div className="amount-input-wrap">
               <span className="amount-prefix">₱</span>
               <input
@@ -120,20 +136,20 @@ export default function AmountEditModal({
                 placeholder="0.00"
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
-                autoFocus={!noteOnly}
-                disabled={noteOnly}
+                autoFocus={!noteOnlyMode}
+                disabled={noteOnlyMode}
                 className="pin-input"
               />
             </div>
           </div>
 
-          {noteOnly && (
+          {noteOnlyMode && (
             <p style={{ fontSize: '0.75rem', color: '#7a6f5e', marginTop: '0.35rem' }}>
-              Amount is read-only — this month is already complete. Only the note will change.
+              Amount is read-only. Only the note will be saved.
             </p>
           )}
 
-          {!noteOnly && previewExcess > 0 && (
+          {!noteOnlyMode && previewExcess > 0 && (
             <p style={{ fontSize: '0.78rem', color: '#7a4f00', marginTop: '0.4rem' }}>
               Month total will be ₱{previewMonthTotal.toFixed(0)} — ₱{previewExcess.toFixed(0)} above
               the monthly expected (₱{monthExpected.toFixed(0)}). You can allocate the excess after saving.
@@ -149,6 +165,7 @@ export default function AmountEditModal({
               placeholder="Optional — only visible to you"
               value={note}
               onChange={(e) => setNote(e.target.value)}
+              autoFocus={noteOnlyMode}
               maxLength={500}
               rows={3}
             />
@@ -156,6 +173,17 @@ export default function AmountEditModal({
           </div>
           <div className="modal-actions">
             <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+            {/* Toggle note-only mode — only shown when it isn't already forced by prop */}
+            {!noteOnly && (
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ fontSize: '0.78rem' }}
+                onClick={() => { setNoteOnlyMode((v) => !v); setError(''); }}
+              >
+                {noteOnlyMode ? 'Edit Amount' : 'Note Only'}
+              </button>
+            )}
             <button type="submit" className="btn-primary" disabled={loading}>
               {loading ? 'Saving…' : 'Save'}
             </button>

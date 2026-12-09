@@ -325,6 +325,38 @@ export default function Home() {
     refresh();
   }
 
+  // Note-only save: never sends source_reset, never triggers excess flow.
+  // The amount in the DB is unchanged — only the note column is updated.
+  async function handleSaveNoteOnly(note: string) {
+    if (!editTarget) return;
+    // Send the stored amount unchanged so the PUT treats it as a no-op for
+    // the amount column but still writes the note.
+    const storedAmount = editTarget.current ?? 0;
+    await fetch('/api/contributions', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        member_id: editTarget.memberId,
+        contribution_date: editTarget.date,
+        amount: storedAmount,
+        note,
+        // explicitly no source_reset
+      }),
+    });
+    const key = `${editTarget.memberId}_${editTarget.date}`;
+    setNotes((prev) => {
+      const next = { ...prev };
+      if (note.trim()) {
+        next[key] = note.trim();
+      } else {
+        delete next[key];
+      }
+      return next;
+    });
+    setEditTarget(null);
+    refresh();
+  }
+
   async function handleSaveAllocations(allocations: Array<{ date: string; amount: number }>) {
     if (!allocationTarget) return;
     const res = await fetch('/api/contributions', {
@@ -580,6 +612,7 @@ export default function Home() {
             return total - oldCellAmount;
           })()}
           onSave={handleSaveAmount}
+          onSaveNoteOnly={handleSaveNoteOnly}
           onClose={() => setEditTarget(null)}
           onExcess={(savedAmount, excess) => {
             setAllocationTarget({
