@@ -19,17 +19,19 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const expectedWeekly = Number(settingsRes.data?.expected_weekly_amount ?? 20);
   const contributions = contributionsRes.data ?? [];
 
-  // Build month-by-month breakdown from joined_date up to left_date (or now)
-  const ymSet = new Set<string>();
-  for (const c of contributions) ymSet.add(c.contribution_date.slice(0, 7));
-  ymSet.add(member.joined_date.slice(0, 7));
+  // Build a COMPLETE contiguous month range from joined_date to ceiling.
+  // Never rely on contribution rows to populate the range — a month with zero
+  // contributions still needs to appear so the member can see they owe it.
   const phtNow = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
   const ceiling = member.left_date ?? phtNow;
-  ymSet.add(ceiling.slice(0, 7));
 
-  const months = Array.from(ymSet)
-    .filter((ym) => ym >= member.joined_date.slice(0, 7) && ym <= ceiling.slice(0, 7))
-    .sort();
+  const months: string[] = [];
+  let [sy, sm] = member.joined_date.slice(0, 7).split('-').map(Number);
+  const [ey, em] = ceiling.slice(0, 7).split('-').map(Number);
+  while (sy < ey || (sy === ey && sm <= em)) {
+    months.push(`${sy}-${String(sm).padStart(2, '0')}`);
+    sm++; if (sm > 12) { sm = 1; sy++; }
+  }
 
   const breakdown = months.map((ym) => {
     const [y, mo] = ym.split('-').map(Number);

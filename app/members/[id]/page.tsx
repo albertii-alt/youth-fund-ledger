@@ -31,14 +31,16 @@ async function getProfile(id: string) {
   const phtNow = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
   const ceiling = member.left_date ?? phtNow;
 
-  const ymSet = new Set<string>();
-  for (const c of contributions) ymSet.add(c.contribution_date.slice(0, 7));
-  ymSet.add(member.joined_date.slice(0, 7));
-  ymSet.add(ceiling.slice(0, 7));
-
-  const months = Array.from(ymSet)
-    .filter((ym) => ym >= member.joined_date.slice(0, 7) && ym <= ceiling.slice(0, 7))
-    .sort();
+  // Build a COMPLETE contiguous month range from joined_date to ceiling.
+  // Never rely on contribution rows to populate the range — a month with zero
+  // contributions still needs to appear so the member can see they owe it.
+  const months: string[] = [];
+  let [sy, sm] = member.joined_date.slice(0, 7).split('-').map(Number);
+  const [ey, em] = ceiling.slice(0, 7).split('-').map(Number);
+  while (sy < ey || (sy === ey && sm <= em)) {
+    months.push(`${sy}-${String(sm).padStart(2, '0')}`);
+    sm++; if (sm > 12) { sm = 1; sy++; }
+  }
 
   const breakdown: BreakdownRow[] = months.map((ym) => {
     const [y, mo] = ym.split('-').map(Number);
@@ -55,8 +57,11 @@ async function getProfile(id: string) {
 
   const allTimeActual = breakdown.reduce((sum, r) => sum + r.actual, 0);
   const allTimeExpected = breakdown.reduce((sum, r) => sum + r.expected, 0);
+  const allTimeBalance = Math.max(0, allTimeExpected - allTimeActual);
+  const monthsWithExpected = breakdown.filter((r) => r.expected > 0);
+  const monthsCompleted = monthsWithExpected.filter((r) => r.actual >= r.expected).length;
 
-  return { member, breakdown, allTimeActual, allTimeExpected };
+  return { member, breakdown, allTimeActual, allTimeExpected, allTimeBalance, monthsCompleted, monthsTotal: monthsWithExpected.length };
 }
 
 export default async function MemberProfilePage({ params }: { params: Promise<{ id: string }> }) {
@@ -64,7 +69,7 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
   const data = await getProfile(id);
   if (!data) notFound();
 
-  const { member, breakdown, allTimeActual, allTimeExpected } = data;
+  const { member, breakdown, allTimeActual, allTimeExpected, allTimeBalance, monthsCompleted, monthsTotal } = data;
 
   return (
     <main className="main">
@@ -82,10 +87,28 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
         <div className="stat-card">
           <span className="stat-card-label">All-Time Collected</span>
           <span className="stat-card-value mp-mono">₱{allTimeActual.toFixed(2)}</span>
+          <span className="stat-card-secondary">{allTimeExpected > 0 ? Math.round((allTimeActual / allTimeExpected) * 100) : 0}% of expected</span>
         </div>
         <div className="stat-card">
           <span className="stat-card-label">All-Time Expected</span>
           <span className="stat-card-value mp-mono">₱{allTimeExpected.toFixed(2)}</span>
+          <span className="stat-card-secondary">total obligation</span>
+        </div>
+        <div className={`stat-card${allTimeBalance === 0 && allTimeExpected > 0 ? ' stat-card--complete' : allTimeBalance > 0 ? ' stat-card--balance-negative' : ''}`}>
+          <span className="stat-card-label">Balance Due</span>
+          <span className="stat-card-value mp-mono">
+            {allTimeBalance === 0 ? '₱0.00' : `₱${allTimeBalance.toFixed(2)}`}
+          </span>
+          <span className="stat-card-secondary">
+            {allTimeBalance === 0 ? 'fully settled ✓' : 'still outstanding'}
+          </span>
+        </div>
+        <div className="stat-card">
+          <span className="stat-card-label">Months Completed</span>
+          <span className="stat-card-value">{monthsCompleted} / {monthsTotal}</span>
+          <span className="stat-card-secondary">
+            {monthsTotal > 0 ? Math.round((monthsCompleted / monthsTotal) * 100) : 0}% completion rate
+          </span>
         </div>
       </div>
 
@@ -97,6 +120,8 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
             <tr>
               <th className="col-name">Month</th>
               <th>Contributed</th>
+              <th>Expected</th>
+              <th>Balance</th>
               <th className="col-progress">Status</th>
             </tr>
           </thead>
@@ -104,11 +129,21 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
             {breakdown.map((row) => {
               if (row.expected === 0) return null;
               const completed = row.actual >= row.expected;
+              const balance = row.expected - row.actual;
               return (
                 <tr key={`${row.year}-${row.month}`}>
                   <td className="col-name">{MONTH_LABELS[row.month - 1]} {row.year}</td>
                   <td className="mp-mono">
                     {row.actual > 0 ? `₱${row.actual.toFixed(2)}` : '—'}
+                  </td>
+                  <td className="mp-mono" style={{ color: 'var(--text-muted)' }}>
+                    ₱{row.expected.toFixed(2)}
+                  </td>
+                  <td className="mp-mono" style={{
+                    color: balance <= 0 ? 'var(--green)' : 'var(--red)',
+                    fontWeight: balance > 0 ? 'bold' : 'normal',
+                  }}>
+                    {balance <= 0 ? '—' : `₱${balance.toFixed(2)}`}
                   </td>
                   <td className="col-progress">
                     {completed
