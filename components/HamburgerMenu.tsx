@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { IconMenu, IconLock, IconKey, IconClipboard, IconExpenses, IconDownload } from '@/components/Icons';
+import { useTheme } from '@/lib/useTheme';
 
 interface Props {
   loggedIn: boolean;
@@ -19,6 +20,7 @@ export default function HamburgerMenu({ loggedIn, pinSet, onLoginSuccess, onLogo
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const [theme, toggleTheme] = useTheme();
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -126,6 +128,12 @@ export default function HamburgerMenu({ loggedIn, pinSet, onLoginSuccess, onLogo
             <Link href="/expenses" className="hd-item hd-item--link" onClick={() => setOpen(false)}>
               <IconExpenses size={14} /> Expenses
             </Link>
+            <button
+              className="hd-item"
+              onClick={() => { toggleTheme(); setOpen(false); }}
+            >
+              {theme === 'dark' ? '☀️' : '🌙'} {theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
+            </button>
           </div>
         </div>
       )}
