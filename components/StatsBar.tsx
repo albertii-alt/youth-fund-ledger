@@ -9,6 +9,12 @@ interface Props {
   allTime: boolean;
   allTimeTotalExpenses: number;
   allTimeCollected: number;
+  // Fund breakdown (treasurer-only, null when not logged in)
+  loggedIn?: boolean;
+  cashOnHand?: number;
+  gcashBalance?: number;
+  missingAmount?: number;
+  onEditFundBreakdown?: () => void;
 }
 
 export default function StatsBar({
@@ -20,6 +26,11 @@ export default function StatsBar({
   allTime,
   allTimeTotalExpenses,
   allTimeCollected,
+  loggedIn,
+  cashOnHand,
+  gcashBalance,
+  missingAmount,
+  onEditFundBreakdown,
 }: Props) {
   const outstanding = Math.max(0, expectedCollectibles - collected);
   const collectedPct = expectedCollectibles > 0 ? Math.round((collected / expectedCollectibles) * 100) : null;
@@ -29,6 +40,14 @@ export default function StatsBar({
     ? (((collected - prevMonthCollected!) / prevMonthCollected!) * 100).toFixed(1)
     : null;
   const pctUp = pctChange !== null && Number(pctChange) >= 0;
+
+  const balance = allTimeCollected - allTimeTotalExpenses;
+  const tint = balance > 0 ? ' stat-card--balance-positive' : balance < 0 ? ' stat-card--balance-negative' : '';
+
+  const accounted = (cashOnHand ?? 0) + (gcashBalance ?? 0);
+  const unaccounted = balance - accounted - (missingAmount ?? 0);
+  const hasBreakdown = loggedIn && (cashOnHand !== undefined);
+  const isReconciled = hasBreakdown && Math.abs(unaccounted) < 0.01;
 
   return (
     <div className="stats-bar">
@@ -66,17 +85,31 @@ export default function StatsBar({
         </span>
       </div>
 
-      {(() => {
-        const balance = allTimeCollected - allTimeTotalExpenses;
-        const tint = balance > 0 ? ' stat-card--balance-positive' : balance < 0 ? ' stat-card--balance-negative' : '';
-        return (
-          <div className={`stat-card${tint}`}>
-            <span className="stat-card-label">Fund Balance</span>
-            <span className="stat-card-value">₱{balance.toFixed(2)}</span>
-            <span className="stat-card-secondary">after ₱{allTimeTotalExpenses.toFixed(2)} in expenses</span>
-          </div>
-        );
-      })()}
+      <div
+        className={`stat-card${tint}${loggedIn && onEditFundBreakdown ? ' stat-card--clickable' : ''}`}
+        onClick={loggedIn ? onEditFundBreakdown : undefined}
+        title={loggedIn ? 'Click to update cash/GCash breakdown' : undefined}
+      >
+        <span className="stat-card-label">Fund Balance</span>
+        <span className="stat-card-value">₱{balance.toFixed(2)}</span>
+        {hasBreakdown ? (
+          <>
+            <span className="stat-card-secondary">
+              Cash ₱{(cashOnHand ?? 0).toFixed(0)} · GCash ₱{(gcashBalance ?? 0).toFixed(0)}
+            </span>
+            {(missingAmount ?? 0) > 0 && (
+              <span className="stat-card-secondary" style={{ color: 'var(--red-dark)' }}>
+                Missing ₱{(missingAmount ?? 0).toFixed(0)}
+              </span>
+            )}
+            <span className="stat-card-secondary" style={{ color: isReconciled ? 'var(--green-glow)' : 'var(--red-dark)', fontWeight: 'bold' }}>
+              {isReconciled ? '✓ Reconciled' : `Unlocated ₱${Math.abs(unaccounted).toFixed(0)}`}
+            </span>
+          </>
+        ) : (
+          <span className="stat-card-secondary">after ₱{allTimeTotalExpenses.toFixed(2)} in expenses</span>
+        )}
+      </div>
     </div>
   );
 }

@@ -1417,7 +1417,41 @@ input[type="password"].pin-input { letter-spacing: 0.2em; }
 .expense-amount { font-weight: bold; white-space: nowrap; }
 .expense-actions { display: flex; gap: 0.4rem; margin-left: auto; }
 
-/* ── Reports page ── */
+/* Clickable stat card (Fund Balance) */
+.stat-card--clickable {
+  cursor: pointer;
+  transition: filter 0.15s;
+}
+.stat-card--clickable:hover { filter: brightness(1.12); }
+
+/* Fund breakdown summary in modal */
+.fund-breakdown-summary {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.75rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+}
+.fbs-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--text-muted);
+}
+.fbs-row--total {
+  color: var(--text);
+  border-top: 1px solid var(--border);
+  padding-top: 0.4rem;
+  margin-top: 0.1rem;
+  font-weight: bold;
+}
+.fbs-row--balance {
+  font-size: 0.85rem;
+  padding-top: 0.2rem;
+}
 .rpt-layout {
   display: grid;
   grid-template-columns: 280px 1fr;

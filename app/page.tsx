@@ -16,6 +16,7 @@ import CollectionProgressBar from '@/components/CollectionProgressBar';
 import HamburgerMenu from '@/components/HamburgerMenu';
 import Toast from '@/components/Toast';
 import AllocateExcessModal from '@/components/AllocateExcessModal';
+import FundBreakdownModal from '@/components/FundBreakdownModal';
 import { IconInfo } from '@/components/Icons';
 import { sundaysInMonth, toDateString } from '@/lib/dates';
 
@@ -53,6 +54,11 @@ export default function Home() {
   const recordNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'neutral' } | null>(null);
   const [allocationTarget, setAllocationTarget] = useState<{ memberId: string; sourceDate: string; sourceAmount: number; excess: number } | null>(null);
+  const [showFundBreakdown, setShowFundBreakdown] = useState(false);
+  const [cashOnHand, setCashOnHand] = useState<number>(0);
+  const [gcashBalance, setGcashBalance] = useState<number>(0);
+  const [missingAmount, setMissingAmount] = useState<number>(0);
+  const [fundBreakdownLoaded, setFundBreakdownLoaded] = useState(false);
 
 
 
@@ -62,6 +68,17 @@ export default function Home() {
     fetch('/api/expenses/total').then((r) => r.json())
       .then((d) => { if (typeof d.total === 'number') setAllTimeTotalExpenses(d.total); });
   }, []);
+
+  // Load fund breakdown whenever the treasurer is logged in
+  useEffect(() => {
+    if (!loggedIn || fundBreakdownLoaded) return;
+    fetch('/api/settings').then((r) => r.json()).then((d) => {
+      if (typeof d.cash_on_hand === 'number') setCashOnHand(d.cash_on_hand);
+      if (typeof d.gcash_balance === 'number') setGcashBalance(d.gcash_balance);
+      if (typeof d.missing_amount === 'number') setMissingAmount(d.missing_amount);
+      setFundBreakdownLoaded(true);
+    });
+  }, [loggedIn, fundBreakdownLoaded]);
 
   const fetchMonth = useCallback(() => {
     const key = `${year}-${month}`;
@@ -397,6 +414,20 @@ export default function Home() {
 
   const currentSundays = monthData?.sundays ?? sundaysInMonth(year, month).map(toDateString);
 
+  async function handleSaveFundBreakdown(cash: number, gcash: number, missing: number) {
+    const res = await fetch('/api/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cash_on_hand: cash, gcash_balance: gcash, missing_amount: missing }),
+    });
+    if (!res.ok) throw new Error('Save failed');
+    setCashOnHand(cash);
+    setGcashBalance(gcash);
+    setMissingAmount(missing);
+    setShowFundBreakdown(false);
+    setToast({ message: 'Fund breakdown saved', type: 'success' });
+  }
+
   return (
     <main className="main">
       <header className="header">
@@ -436,6 +467,11 @@ export default function Home() {
         allTime={allTime}
         allTimeTotalExpenses={allTimeTotalExpenses}
         allTimeCollected={allTimeCollected}
+        loggedIn={loggedIn}
+        cashOnHand={loggedIn ? cashOnHand : undefined}
+        gcashBalance={loggedIn ? gcashBalance : undefined}
+        missingAmount={loggedIn ? missingAmount : undefined}
+        onEditFundBreakdown={() => setShowFundBreakdown(true)}
       />
 
       <CollectionProgressBar collected={collected} expected={expectedCollectibles} />
@@ -641,6 +677,17 @@ export default function Home() {
           />
         );
       })()}
+
+      {showFundBreakdown && loggedIn && (
+        <FundBreakdownModal
+          fundBalance={allTimeCollected - allTimeTotalExpenses}
+          cashOnHand={cashOnHand}
+          gcashBalance={gcashBalance}
+          missingAmount={missingAmount}
+          onSave={handleSaveFundBreakdown}
+          onClose={() => setShowFundBreakdown(false)}
+        />
+      )}
 
       {toast && (
         <Toast message={toast.message} type={toast.type} onDone={() => setToast(null)} />
